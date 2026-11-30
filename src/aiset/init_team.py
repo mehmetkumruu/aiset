@@ -45,6 +45,7 @@ if __name__ == "__main__" and not __package__:  # run as a file: python src/aise
     sys.path.insert(0, os.path.dirname(HERE))
     __package__ = "aiset"
 from . import registry  # noqa: E402
+from . import team as team_mod  # noqa: E402
 from .workspace import script_command  # noqa: E402
 from .atomic import write_text_atomic  # noqa: E402
 
@@ -253,8 +254,37 @@ def engineer(repo, name, color, taken=FIXED_IDS):
             "checks": repo["checks"], "duty": duty}
 
 
+def pm_member():
+    return {"id": "pm", "name": "Patron", "role": "Project Manager", "zone": "pm", "color": "#ec4899",
+            "knowledge": None, "duty": "Your point of contact. Clarifies, plans, assigns, validates."}
+
+
+def tester_member():
+    return {"id": "tester", "name": "Derya", "role": "QA Engineer", "zone": "qa", "color": "#eab308", "knowledge": None,
+            "duty": "Runs tests, lint & type-checks; writes tests"}
+
+
+def checker_member(duty):
+    return {"id": "integration-checker", "name": "Kerem", "role": "Integration Checker", "zone": "qa", "color": "#ef4444",
+            "knowledge": "integration-checker.md", "duty": duty}
+
+
+def core_roster(ws, team):
+    """The three fixed members only: what an empty folder starts with, before the PM proposes owners."""
+    members = [pm_member(), tester_member(), checker_member("Cross-repo contracts, auth, env & compose wiring")]
+    roster = {"team": team or os.path.basename(os.path.abspath(ws)), "pmCommand": "claude --agent pm",
+              "setup": "pending", "members": members}
+    add_default_models(roster)
+    return roster
+
+
 def build_roster(ws, team, repos, old, group="repo"):
-    """A new roster, or the old one with engineers for repos it doesn't cover yet."""
+    """A new roster, or the old one with engineers for repos it doesn't cover yet.
+    A roster whose setup is "done" is locked: it is returned as it is (only the team name may change)."""
+    if old and old.get("setup") == "done":
+        if team:
+            old["team"] = team
+        return old, []
     if old and group == "stack":
         roster, added = old, []
         for r in repos:
@@ -284,8 +314,7 @@ def build_roster(ws, team, repos, old, group="repo"):
         if team:
             roster["team"] = team
         return roster, added
-    members = [{"id": "pm", "name": "Patron", "role": "Project Manager", "zone": "pm", "color": "#ec4899",
-                "knowledge": None, "duty": "Your point of contact. Clarifies, plans, assigns, validates."}]
+    members = [pm_member()]
     order = sorted(repos, key=lambda r: ["backend", "frontend", "other", "infra"].index(r["kind"]))
     if group == "stack":
         engs = stack_engineers(order)
@@ -298,30 +327,22 @@ def build_roster(ws, team, repos, old, group="repo"):
                 engs.append(dev)
             dev["duty"] = "The monorepo root: " + ", ".join(root) + (f"; and {dev['duty']}" if dev["duty"] else "")
         members += [m for m in engs if m["zone"] != "infra"]
-        members += [
-            {"id": "tester", "name": "Derya", "role": "QA Engineer", "zone": "qa", "color": "#eab308", "knowledge": None,
-             "duty": "Runs tests, lint & type-checks; writes tests"},
-            {"id": "integration-checker", "name": "Kerem", "role": "Integration Checker", "zone": "qa", "color": "#ef4444",
-             "knowledge": "integration-checker.md", "duty": "Cross-service contracts, auth, env & deploy wiring"},
-        ]
+        members += [tester_member(), checker_member("Cross-service contracts, auth, env & deploy wiring")]
         members += [m for m in engs if m["zone"] == "infra"]
         name = team or os.path.basename(os.path.abspath(ws))
-        roster = {"team": name, "pmCommand": "claude --agent pm", "group": "stack", "members": members}
+        roster = {"team": name, "pmCommand": "claude --agent pm", "group": "stack", "setup": "pending",
+                  "layout": "monorepo" if is_monorepo(ws) else "multi-repo", "members": members}
         add_default_models(roster)
         return roster, [r["name"] for r in repos]
     for i, repo in enumerate(order):
         if repo["kind"] != "infra":
             members.append(engineer(repo, NAMES[i % len(NAMES)], COLORS[i % len(COLORS)], set(FIXED_IDS) | {x["id"] for x in members}))
-    members += [
-        {"id": "tester", "name": "Derya", "role": "QA Engineer", "zone": "qa", "color": "#eab308", "knowledge": None,
-         "duty": "Runs tests, lint & type-checks; writes tests"},
-        {"id": "integration-checker", "name": "Kerem", "role": "Integration Checker", "zone": "qa", "color": "#ef4444",
-         "knowledge": "integration-checker.md", "duty": "Cross-repo contracts, auth, env & compose wiring"},
-    ]
+    members += [tester_member(), checker_member("Cross-repo contracts, auth, env & compose wiring")]
     for i, repo in enumerate(r for r in order if r["kind"] == "infra"):
         members.append(engineer(repo, NAMES[(len(members) + i) % len(NAMES)], "#f97316", {x["id"] for x in members}))
     name = team or os.path.basename(os.path.abspath(ws))
-    roster = {"team": name, "pmCommand": "claude --agent pm", "members": members}
+    roster = {"team": name, "pmCommand": "claude --agent pm", "setup": "pending",
+              "layout": "monorepo" if is_monorepo(ws) else "multi-repo", "members": members}
     add_default_models(roster)
     return roster, [r["name"] for r in repos]
 
@@ -480,8 +501,9 @@ def main():
     args = ap.parse_args()
     ws = os.path.abspath(args.folder)
     scanned = repos = scan(ws)
-    if not repos:
-        raise SystemExit(f"no git repositories (or, in a monorepo, service folders) under {ws}")
+    empty = not repos
+    if empty and not team_mod.is_empty_project(ws):
+        raise SystemExit(f"no git repositories (or, in a monorepo, service folders) under {ws}: run `git init` first")
     team_dir = os.path.join(ws, ".claude", "team")
     for sub in ("knowledge", "tasks", "episodes", "graph"):
         os.makedirs(os.path.join(team_dir, sub), exist_ok=True)
@@ -494,7 +516,10 @@ def main():
         repos = carry_root_unit(ws, scanned, old)
     group = args.group or (old or {}).get("group") or ("stack" if sum(r["name"] != "." for r in repos) > 12 else "repo")
     old_team = (old or {}).get("team")  # build_roster renames the old roster in place
-    roster, added = build_roster(ws, args.team, repos, old, group)
+    if empty and not old:
+        roster, added = core_roster(ws, args.team), []
+    else:
+        roster, added = build_roster(ws, args.team, repos, old, group)
     rescoped = scope_root_owner(roster, repos) if is_monorepo(ws) else []
     defaulted = add_default_models(roster) if args.default_models else []
     if args.no_nudge:
@@ -527,6 +552,11 @@ def main():
     elif old and any(m["id"] != "pm" and not m.get("model") for m in roster["members"]):
         print("models:  some agents have no model and run on the session's (often Opus); "
               "--default-models gives them their role's default")
+    if roster.get("setup") == "done":
+        by_name = {r["name"]: r for r in scanned}
+        for f in team_mod.unowned(roster, [r["name"] for r in scanned]):
+            print(f"new code area without an owner: {f} ({by_name.get(f, {}).get('stack', '?')}) "
+                  "— ask the PM to propose one (aiset team add-owner / assign)")
     if rescoped:
         print(f"root:    {', '.join(rescoped)} owns the repository root; the service folders belong to their own engineers")
     print(f"agents:  {', '.join(written) or 'up to date'}" + (f"  (kept your edits: {', '.join(kept)})" if kept else ""))
