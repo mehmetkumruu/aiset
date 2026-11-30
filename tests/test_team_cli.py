@@ -229,6 +229,7 @@ class TeamCliTest(unittest.TestCase):
         mobile = next(m for m in self.roster()["members"] if "mobile" in (m.get("repos") or []))
         self.assertEqual(mobile["id"], "mobile")
         self.assertEqual(mobile["checks"], ["flutter test"])
+        self.assertEqual(mobile["model"], "sonnet")  # no --model: the engineer default
         self.assertTrue(os.path.isfile(os.path.join(self.agents, "mobile.md")))
         self.assertTrue(os.path.isfile(os.path.join(self.team_dir, "knowledge", "mobile.md")))
         self.assertIn("next session", out)

@@ -476,8 +476,7 @@ def cmd_add_owner(ws, roster, args):
     folder = _norm(args.folder) if _folder_ok(args.folder) else args.folder
     m = {"id": args.id, "name": args.name, "role": args.role, "kind": "owner", "repos": [folder],
          "stack": args.stack, "checks": list(args.checks)}
-    if args.model:
-        m["model"] = args.model
+    m["model"] = args.model or it.default_model(m)  # like every other new engineer: the role's default
     errors, _ = validate({"members": [m]}, None, [])
     members = roster.get("members", [])
     if args.id in it.FIXED_IDS or any(x.get("id") == args.id for x in members):
