@@ -12,6 +12,7 @@ Your duty: {{DUTY}}
 
 ## Before you start
 
+0. Project file: if `{{PROJECT}}` exists, read the sections that concern your work (what the product is, stack, conventions, decisions) before you start.
 1. Read your brief's index, `{{KNOWLEDGE}}/{{ID}}.index.md`, then only the sections the task needs (`Read` with offset/limit). Always read the ★ sections and the Field notes.
 2. If the assignment names a task board (`{{BOARDS}}/<id>/`), read `brief.md` and `contract.md` there. The contract is the API shape all sides agreed on; don't change it on your own. If it can't work, say so in your report.
 3. For "where is X / who calls X", use the code map before grepping:

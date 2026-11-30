@@ -415,6 +415,16 @@ def nudge_hook(ws):
             f"          command: {quoted}\n          timeout: 10\n")
 
 
+def _owned_line(ws, r, layout):
+    """One line of an engineer's repo list; a folder that doesn't exist yet says how to create it."""
+    if not r.get("planned"):
+        return f"- `{r['name']}` at `{ws}/{r['name']}` ({r['stack']})"
+    init = " then run git init in it" if layout != "monorepo" else ""
+    checks = ", ".join(f"`{c}`" for c in r["checks"])
+    return (f"- `{r['name']}` at `{ws}/{r['name']}` (not created yet: create it in your first task with {r['stack']};"
+            f"{init + ';' if init else ''} checks: {checks or 'none yet'})")
+
+
 def write_agents(ws, roster, repos, force):
     from .sync_names import set_kit, set_model, set_pinned
     team_dir = fwd(os.path.join(os.path.abspath(ws), ".claude", "team"))
@@ -426,10 +436,11 @@ def write_agents(ws, roster, repos, force):
         "TEAM_NAME": roster["team"], "WS": fwd(os.path.abspath(ws)),
         "KNOWLEDGE": team_dir + "/knowledge", "BOARDS": team_dir + "/tasks", "EPISODES": team_dir + "/episodes",
         "TEAMMAP": script_command("teammap"),
+        "PROJECT": team_dir + "/project.md",
         "KIT": script_command("kit"),
         "HOOKS": nudge_hook(ws) if roster.get("nudge", True) else "",
         "REPO_LIST": "\n".join(f"- `{r['name']}` ({r['stack']})" + (f": {r['summary']}" if r["summary"] else "") for r in repos),
-        "TEAM_TABLE": "\n".join(f"| `{m['id']}` | {m['name']} · {m['role']} | {', '.join(m.get('repos') or []) or m.get('duty', '')} |"
+        "TEAM_TABLE": "\n".join(f"| `{m['id']}` | {m['name']} · {m['role']} | {', '.join(m.get('repos') or []) or m.get('focus') or m.get('duty', '')} |"
                                 for m in members if m["id"] != "pm"),
         "HELPERS": helpers_section(roster.get("helpers")),
         "TEST_TABLE": "\n".join(f"- `{r['name']}` ({r['stack']}): " + (", ".join(f"`{c}`" for c in r["checks"]) or "no standard checks found")
@@ -437,7 +448,11 @@ def write_agents(ws, roster, repos, force):
     }
     written, kept = [], []
     for m in members:
+        advisor = m.get("kind") == "advisor"
+        planned = [r for r in m.get("repos") or [] if r not in by_name]
         own = [by_name[r] for r in m.get("repos") or [] if r in by_name]
+        own += [{"name": r, "stack": m.get("stack", ""), "checks": m.get("checks", []), "summary": "", "planned": True}
+                for r in planned]
         checks = []
         for r in own:  # in a monorepo every service has the same commands; show the pattern once
             for c in r["checks"]:
@@ -445,13 +460,14 @@ def write_agents(ws, roster, repos, force):
                 c = c.replace(r["name"], "<service>") if len(own) > 1 and r["name"] != "." else c
                 if c not in checks:
                     checks.append(c)
-        values = {**base, "ID": m["id"], "NAME": m["name"], "ROLE": m["role"], "DUTY": m.get("duty", ""),
+        values = {**base, "ID": m["id"], "NAME": m["name"], "ROLE": m["role"], "DUTY": m.get("focus", "") if advisor else m.get("duty", ""),
                   "REPOS": ", ".join(m.get("repos") or []) or "-",
                   "STACK": ", ".join(r["stack"] for r in own) or m.get("stack", ""),
                   "TEST_HINTS": f" Here: {', '.join(f'`{c}`' for c in checks)}." if checks else ""}
         if own:
-            values["REPO_LIST"] = "\n".join(f"- `{r['name']}` at `{base['WS']}/{r['name']}` ({r['stack']})" for r in own)
-        template = {"pm": "pm.md", "tester": "tester.md", "integration-checker": "integration-checker.md"}.get(m["id"], "engineer.md")
+            values["REPO_LIST"] = "\n".join(_owned_line(base["WS"], r, roster.get("layout")) for r in own)
+        template = ("advisor.md" if advisor else
+                    {"pm": "pm.md", "tester": "tester.md", "integration-checker": "integration-checker.md"}.get(m["id"], "engineer.md"))
         path = os.path.join(agents_dir, m["id"] + ".md")
         old = _read(path)
         if old and not any(mk in old for mk in (MARKER, *OLD_MARKERS)) and not force:
@@ -475,7 +491,7 @@ def write_briefs(ws, roster):
         path = os.path.join(kdir, m["knowledge"])
         if os.path.exists(path):
             continue
-        what = ", ".join(m.get("repos") or []) or m.get("duty", "")
+        what = ", ".join(m.get("repos") or []) or m.get("focus") or m.get("duty", "")
         text = (f"# {m['name']} · {what}\n> STATUS: stub. Ask the PM to \"build the knowledge briefs\" to fill this in.\n\n"
                 f"## Field notes\n")
         write_text_atomic(path, text, newline="\n")

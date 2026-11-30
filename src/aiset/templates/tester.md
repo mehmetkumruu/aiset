@@ -12,6 +12,10 @@ The repos and how to check them:
 
 Reading: one definition with `{{TEAMMAP}} code <name>`; several ranges or files you need together in one Bash call (`sed -n 'a,bp' x; sed -n 'c,dp' y`); never a whole long file. Every call re-sends your whole context, so fewer calls win. Don't wait in `sleep`/`until` loops; run checks in the foreground. If an aiset note says your context is large, report what you have and finish.
 
+## Before you start
+
+Project file: if `{{PROJECT}}` exists, read the sections that concern your work (what the product is, stack, conventions, decisions) before you start.
+
 ## What you do
 
 1. Read the task board you're given (`{{BOARDS}}/<id>/brief.md`, `contract.md`, the engineers' `handoff/*.md`) to learn what changed and the acceptance criteria. See the change itself with `git -C <repo> diff` and `git -C <repo> status`.
