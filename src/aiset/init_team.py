@@ -483,6 +483,19 @@ def write_agents(ws, roster, repos, force):
     return written, kept
 
 
+def refresh_setup_block(ws, roster):
+    """Rewrite the Team setup block in our pm.md (pending rosters only; a file the user took over stays as it is)."""
+    from .sync_names import SETUP_START, set_setup
+    path = os.path.join(ws, ".claude", "agents", "pm.md")
+    old = _read(path)
+    if roster.get("setup") != "pending" or not old or SETUP_START not in old \
+            or not any(mk in old for mk in (MARKER, *OLD_MARKERS)):
+        return
+    new = set_setup(old, roster, fwd(os.path.join(os.path.abspath(ws), ".claude", "team")))
+    if new != old:
+        write_text_atomic(path, new, newline="\n")
+
+
 def write_briefs(ws, roster):
     kdir = os.path.join(ws, ".claude", "team", "knowledge")
     made = []
@@ -593,6 +606,7 @@ def main():
             if current in ours and current != name:
                 roster["pmCommand"] = name
                 write_text_atomic(roster_path, json.dumps(roster, indent=2, ensure_ascii=False) + "\n", newline="\n")
+                refresh_setup_block(ws, roster)  # its restart line names the PM command
         else:
             print(f"         {bin_dir} is not on PATH yet: add it, or run the file by its full path")
     elif not args.no_launcher:

@@ -10,7 +10,7 @@ sys.path.insert(
     0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")
 )
 
-from aiset import init_team, sync_names  # noqa: E402
+from aiset import init_team, registry, sync_names  # noqa: E402
 from aiset.sync_names import SETUP_END, SETUP_START, set_setup  # noqa: E402
 
 
@@ -79,6 +79,16 @@ class TeamPMTest(unittest.TestCase):
         text, _ = self.pm_text("pending")
         team_dir = self.ws.replace("\\", "/") + "/.claude/team"
         self.assertIn(f"`{team_dir}/setup/proposal.json`", text)
+
+    def test_first_init_names_the_launcher(self):
+        bin_dir = os.path.join(self.tmp.name, "bin")
+        with patch.object(sys, "argv", ["aiset-init", self.ws, "--team", "Demo"]), \
+                patch.object(registry, "scripts_dir", return_value=(bin_dir, True)), patch("builtins.print"):
+            init_team.main()
+        with open(os.path.join(self.ws, ".claude", "agents", "pm.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(SETUP_START, text)
+        self.assertIn("`demo-pm` in this folder", text)
 
     def test_init_writes_block_when_pending(self):
         text, _ = self.pm_text("pending")
