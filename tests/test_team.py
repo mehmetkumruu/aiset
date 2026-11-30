@@ -127,6 +127,58 @@ class TeamTest(unittest.TestCase):
         r = {"members": [owner("w", ["web"])]}
         self.assertEqual(team.planned(r, []), ["web"])
 
+    def test_merge_keeps_draft_color_and_knowledge(self):
+        draft = {"members": fixed() + [owner("api", ["api"], color="#123456", knowledge="api-notes.md")]}
+        p = prop(owner("web", ["web"]), owner("api", ["api"], name="Ece"))
+        roster, _ = team.merge(p, draft)
+        by = {m["id"]: m for m in roster["members"]}
+        self.assertEqual(by["api"]["color"], "#123456")
+        self.assertEqual(by["api"]["knowledge"], "api-notes.md")
+        self.assertEqual(by["api"]["name"], "Ece")
+
+    def test_dot_slash_folder_is_the_same_folder(self):
+        self.assertErr(self.errors(prop(owner("one", ["./api"]), owner("two", ["api"]))), "'api'")
+        self.assertEqual(self.errors(prop(owner("one", ["./api"])), scanned=["api"]), [])
+        self.assertEqual(team.unowned({"members": [owner("a", ["./api"])]}, ["api"]), [])
+
+    def test_malformed_members_are_errors(self):
+        self.assertErr(self.errors(prop("backend")), "'backend'")
+        self.assertErr(self.errors(prop({"id": ["x"], "repos": ["a"]})), "['x']")
+        self.assertErr(self.errors(prop({"id": 3, "repos": ["a"]})), "'3'")
+        self.assertErr(self.errors(prop(owner("api", ["api"], skills=["x"]))), "'api'")
+
+    def test_explicit_empty_override_clears_fixed_member(self):
+        draft = {"members": [{"id": "tester", "name": "Derya", "skills": {"simplify": "x"}, "mcp": {"gh": "y"}}]}
+        roster, _ = team.merge(prop({"id": "tester", "skills": {}, "mcp": []}), draft)
+        tester = roster["members"][0]
+        self.assertFalse(tester.get("skills"))
+        self.assertFalse(tester.get("mcp"))
+        roster, _ = team.merge(prop(), draft)
+        self.assertEqual(roster["members"][0]["skills"], {"simplify": "x"})
+
+    def test_quotes_and_newlines_rejected_in_text_fields(self):
+        for field in ("name", "role", "stack"):
+            for bad in ('Say "hi"', "two\nlines"):
+                self.assertErr(self.errors(prop(owner("api", ["api"], **{field: bad}))), "'api'")
+        self.assertErr(self.errors(prop(advisor("sec", focus='PCI "DSS"'))), "'sec'")
+        self.assertErr(self.errors(prop(advisor("sec", focus="a\r\nb"))), "'sec'")
+
+    def test_advisor_tools_stay_read_only(self):
+        from aiset import init_team
+
+        with tempfile.TemporaryDirectory() as ws:
+            roster = init_team.core_roster(ws, "Demo")
+            roster["setup"] = "done"
+            roster["members"].append({"id": "pay", "name": "Selin", "role": "Payments Advisor", "kind": "advisor",
+                                      "zone": "advisor", "focus": "Stripe", "knowledge": "pay.md", "model": "opus",
+                                      "skills": {"simplify": "review"}, "mcp": {"stripe": "test mode"}})
+            init_team.write_agents(ws, roster, [], False)
+            with open(os.path.join(ws, ".claude", "agents", "pay.md"), encoding="utf-8") as f:
+                text = f.read()
+        tools = [line for line in text.split("---")[1].splitlines() if line.startswith("tools:")]
+        self.assertEqual(tools, ["tools: Read, Grep, Glob, Bash, Skill, mcp__stripe"])
+        self.assertIn("model: opus", text)
+
 
 if __name__ == "__main__":
     unittest.main()

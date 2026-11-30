@@ -1,6 +1,7 @@
 """The `aiset` command: `aiset run <issue> ...` works a GitHub issue (aiset.run), `aiset usage` reports where the
-tokens went (aiset.usage), `aiset skills` manages each agent's skills and connectors (aiset.kit); anything else
-starts the office.
+tokens went (aiset.usage), `aiset skills` manages each agent's skills and connectors (aiset.kit), `aiset team`
+sets the team up once and keeps it locked (aiset.team: show, propose, apply, add-owner, assign, redo); anything
+else starts the office.
 
 server.py settles the workspace from sys.argv when it's imported, so these are dispatched before it is.
 The office takes no positional arguments, so none of them can be mistaken for one of its options.
@@ -20,6 +21,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "skills":
         from .kit import main as kit_main
         return kit_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "team":
+        from .team import main as team_main
+        return team_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "usage":
         from .usage import main as usage_main
         return usage_main(sys.argv[2:])
