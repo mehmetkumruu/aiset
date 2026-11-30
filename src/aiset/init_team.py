@@ -611,11 +611,14 @@ def main():
             print(f"         {bin_dir} is not on PATH yet: add it, or run the file by its full path")
     elif not args.no_launcher:
         print(f"command: not written: {name} already exists in {bin_dir} and wasn't made by aiset-init")
+    start = pm_cmd or f'cd "{ws}" && claude --agent pm'
+    first = ("The PM sets the team up first: it interviews you or reads the project, proposes the team and asks you to confirm."
+             if roster.get("setup") == "pending" else 'First ask: "build the knowledge briefs"')
     print(f"""
 Next:
   1. Rename the team in {roster_path} if you like, then run this again.
-  2. {pm_cmd or f'cd "{ws}" && claude --agent pm'}
-     First ask: "build the knowledge briefs"
+  2. {start}
+     {first}
   3. aiset --workspace "{roster['team']}"      (the office; from inside {ws}, plain `aiset` works too)""")
 
 

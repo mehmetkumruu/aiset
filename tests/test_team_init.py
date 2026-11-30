@@ -92,6 +92,19 @@ class SetupStatesTest(unittest.TestCase):
         self.assertEqual(roster["layout"], "multi-repo")
         self.assertIsNotNone(self.owner_of(roster, "service"))
 
+    def test_pending_next_text_starts_the_pm_not_the_briefs(self):
+        self.add_repo("service")
+        self.run_init()
+        text = "\n".join(self.out)
+        self.assertIn("sets the team up first", text)
+        self.assertNotIn("build the knowledge briefs", text)
+
+    def test_legacy_next_text_keeps_the_briefs(self):
+        self.add_repo("service")
+        self.write_roster({"team": "Demo", "members": self.fixed() + [self.member("service", ["service"])]})
+        self.run_init()
+        self.assertIn("build the knowledge briefs", "\n".join(self.out))
+
     def test_done_roster_does_not_auto_add(self):
         self.add_repo("service")
         self.add_repo("mobile")
