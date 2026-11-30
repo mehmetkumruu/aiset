@@ -426,7 +426,7 @@ def _owned_line(ws, r, layout):
 
 
 def write_agents(ws, roster, repos, force):
-    from .sync_names import set_kit, set_model, set_pinned
+    from .sync_names import set_kit, set_model, set_pinned, set_setup
     team_dir = fwd(os.path.join(os.path.abspath(ws), ".claude", "team"))
     agents_dir = os.path.join(ws, ".claude", "agents")
     os.makedirs(agents_dir, exist_ok=True)
@@ -438,6 +438,7 @@ def write_agents(ws, roster, repos, force):
         "TEAMMAP": script_command("teammap"),
         "PROJECT": team_dir + "/project.md",
         "KIT": script_command("kit"),
+        "TEAM": script_command("team"),
         "HOOKS": nudge_hook(ws) if roster.get("nudge", True) else "",
         "REPO_LIST": "\n".join(f"- `{r['name']}` ({r['stack']})" + (f": {r['summary']}" if r["summary"] else "") for r in repos),
         "TEAM_TABLE": "\n".join(f"| `{m['id']}` | {m['name']} · {m['role']} | {', '.join(m.get('repos') or []) or m.get('focus') or m.get('duty', '')} |"
@@ -475,7 +476,7 @@ def write_agents(ws, roster, repos, force):
             continue
         new = set_kit(set_model(render(template, values), m.get("model")), m)  # model and skills from the roster
         if m["id"] == "pm":
-            new = set_pinned(new, roster)
+            new = set_setup(set_pinned(new, roster), roster)
         if new != old:
             write_text_atomic(path, new, newline="\n")
             written.append(m["id"])

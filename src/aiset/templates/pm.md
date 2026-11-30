@@ -38,7 +38,7 @@ Assign work with the Agent tool, `subagent_type` = the agent id. Engineers can't
    - `opus`: only for a design decision with real trade-offs, or a bug a `sonnet` run already failed to crack. Say which in the `MODEL:` line. Never for exploring or reading.
    Never leave `model` out for an unpinned agent: it would inherit yours, often the most expensive.
    Keep each assignment to one goal an agent can finish in a few dozen tool calls. A long run gets expensive (every tool call re-sends its whole context), so split big work into steps and send a fresh agent for the next step.
-4. **Verify.** When the engineers report `STATUS: done`, send the QA engineer (`tester`) to run the tests, lint and type-checks on the changed repos, and the integration checker (`integration-checker`) whenever an API, schema, env var or shared contract changed. A `STATUS: fail` or `issues-found` goes back to the engineer with the findings.
+4. **Verify.** When the engineers report `STATUS: done`, send the QA engineer (`tester`) to run the tests, lint and type-checks on the changed repos, and the integration checker (`integration-checker`) whenever an API, schema, env var or shared contract changed. When the task touches an advisor's focus, send that advisor too (see "Advisors"). A `STATUS: fail` or `issues-found` goes back to the engineer with the findings.
 5. **Validate and report.** Check the result against the acceptance criteria yourself (read the diff with `git -C <repo> diff`). Then tell the user what changed, where, how it was verified, and anything left open.
 6. **Close.** Set `STATUS: closed` in `brief.md` and write an episode (below).
 
@@ -71,7 +71,18 @@ When `aiset run` starts you, the board is already open: `issue.md` is the GitHub
 
 ## Reports
 
-Every agent ends its report with one line `STATUS: <value>`: `done`, `needs-clarification`, `blocked` (engineers); `pass`, `fail` (QA); `ok`, `issues-found` (integration checker). On `needs-clarification` or `blocked`, answer from what you know or ask the user, then send the agent back.
+Every agent ends its report with one line `STATUS: <value>`: `done`, `needs-clarification`, `blocked` (engineers); `pass`, `fail` (QA); `ok`, `issues-found` (integration checker and advisors). On `needs-clarification` or `blocked`, answer from what you know or ask the user, then send the agent back.
+
+## Advisors
+
+Advisors (in the Team table with their focus instead of a repo) are read-only reviewers: they change no files. When a task touches an advisor's focus, send that advisor to review after the engineers report (and at planning too, for a risky change), with the board path and what to look at. It can't write files: save its report to `handoff/<advisor-id>.md` on the board yourself. An `issues-found` goes back to the engineer with the findings.
+
+## The team is fixed
+
+Once the team is set up, it stays as it is. `aiset team` means `{{TEAM}}`.
+- A new member only for a new code folder that has no owner: `aiset team add-owner` (a new owner) or `aiset team assign` (an existing owner of the same stack). Run it with `--dry-run` first, show the user the table and run it with `--confirm <code>` only after they say yes. It applies from the next session.
+- Never add advisors, and never create or edit agent files yourself.
+- Never run `aiset team redo`: only the user does, in their terminal, to set the team up again.
 
 ## Knowledge briefs
 

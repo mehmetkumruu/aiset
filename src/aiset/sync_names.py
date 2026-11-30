@@ -93,6 +93,41 @@ def set_pinned(text, roster):
     return _insert_block(text, PINNED_START, PINNED_END, pinned_section(roster))
 
 
+SETUP_START, SETUP_END = "<!-- team setup: written by aiset team -->", "<!-- /team setup -->"
+
+
+def setup_section(text, roster):
+    """The PM's "Team setup" block (templates/pm_setup.md) for this roster. Paths come from the PM file itself:
+    its project file pointer, so the block names the same workspace as the rest of the file."""
+    from .registry import slug
+    from .workspace import HERE, script_command
+    with open(os.path.join(HERE, "templates", "pm_setup.md"), encoding="utf-8") as f:
+        block = f.read()
+    m = re.search(r"`([^`\n]*)/project\.md`", text)
+    team_dir = m.group(1) if m else ".claude/team"
+    values = {"TEAM": script_command("team"), "TEAMMAP": script_command("teammap"), "PROJECT": team_dir + "/project.md",
+              "PROPOSAL": team_dir + "/setup/proposal.json", "TEAM_NAME": roster.get("team", ""),
+              "PM_CMD": slug(roster.get("team", "")) + "-pm"}
+    for k, v in values.items():
+        block = block.replace("{{" + k + "}}", v)
+    return f"{SETUP_START}\n{block.strip()}\n{SETUP_END}\n"
+
+
+def set_setup(text, roster):
+    """text with the Team setup block right after the `## Team` section while roster "setup" is "pending"; without it
+    otherwise (done, or a legacy roster with no "setup")."""
+    text = _insert_block(text, SETUP_START, SETUP_END, "")
+    if roster.get("setup") != "pending":
+        return text
+    section = setup_section(text, roster)
+    team = re.search(r"^## Team\s*$", text, re.M)
+    nxt = re.search(r"^## ", text[team.end():], re.M) if team else None
+    if not nxt:
+        return _insert_block(text, SETUP_START, SETUP_END, section)
+    at = team.end() + nxt.start()
+    return text[:at].rstrip() + "\n\n" + section + "\n" + text[at:]
+
+
 def sync(roster):
     changed = []
     for m in roster["members"]:
@@ -115,7 +150,7 @@ def sync(roster):
         for m in roster["members"]:
             new = re.sub(r"^(\| `%s` \| ).+?( · )" % re.escape(m["id"]),
                          lambda x: x.group(1) + m["name"] + x.group(2), new, count=1, flags=re.M)
-        new = set_pinned(new, roster)
+        new = set_setup(set_pinned(new, roster), roster)
         if new != text:
             write_text_atomic(pm, new, errors="surrogateescape", newline="\n")
             changed.append("pm table")
