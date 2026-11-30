@@ -74,13 +74,15 @@ nav.pages a:hover { color: var(--text); }
 .tokbar { display: flex; gap: 2px; height: 6px; border-radius: 999px; overflow: hidden; background: rgba(255,255,255,.05); margin: 8px 0 2px; }
 .tokbar i { display: block; height: 100%; border-radius: 999px; min-width: 2px; }
 
+/* ---------- setup banner ---------- */
+#setup-banner { display: none; align-items: center; gap: 12px; padding: 10px 18px; background: linear-gradient(90deg, rgba(168,85,247,.16), rgba(168,85,247,.03)); border-bottom: 1px solid rgba(168,85,247,.28); font-size: 13.5px; }
+#setup-banner.show { display: flex; }
+
 /* ---------- alert banner ---------- */
 #alert { display: none; align-items: center; gap: 12px; padding: 10px 18px; background: linear-gradient(90deg, rgba(251,113,133,.16), rgba(251,113,133,.03)); border-bottom: 1px solid rgba(251,113,133,.28); font-size: 13.5px; }
 #alert.show { display: flex; }
 #alert .bell { animation: wiggle 1.2s infinite; display: inline-block; }
 @keyframes wiggle { 0%,100% { transform: rotate(0);} 20% { transform: rotate(-14deg);} 40% { transform: rotate(12deg);} 60% { transform: rotate(-6deg);} }
-#setup-banner { display: none; align-items: center; gap: 12px; padding: 10px 18px; background: linear-gradient(90deg, rgba(168,85,247,.16), rgba(168,85,247,.03)); border-bottom: 1px solid rgba(168,85,247,.28); font-size: 13.5px; }
-#setup-banner.show { display: flex; }
 #alert code { background: rgba(0,0,0,.35); padding: 2px 7px; border-radius: 6px; font-family: var(--mono); font-size: 12px; }
 
 /* ---------- layout ---------- */
@@ -400,8 +402,9 @@ details.route .rd { color: var(--muted); overflow: hidden; text-overflow: ellips
 /* ---------- what Settings closed ---------- */
 body.no-aside main { grid-template-columns: 1fr; }
 body.no-aside aside, body.no-stats #stats, body.no-hint #hint, body.no-beams #beams, body.no-beams #iso-beams, body.no-alert #alert { display: none !important; }
-body.no-lounge .room.lounge, body.no-qa .room.qa, body.no-infra .room.infra, body.no-bench .room.bench { display: none; }
-body.no-qa .room.infra, body.no-infra .room.qa { grid-column: span 12; }
+body.no-lounge .room.lounge, body.no-qa .room.qa, body.no-advisor .room.advisor, body.no-infra .room.infra, body.no-bench .room.bench { display: none; }
+body.rooms-row-2 .room.qa, body.rooms-row-2 .room.advisor, body.rooms-row-2 .room.infra { grid-column: span 6; }
+body.rooms-row-1 .room.qa, body.rooms-row-1 .room.advisor, body.rooms-row-1 .room.infra { grid-column: span 12; }
 body.no-lounge .room.pm { grid-column: span 12; }
 .notabs { color: var(--faint); font-size: 12.5px; padding: 18px 16px; line-height: 1.55; }
 .notabs a { color: var(--accent); }
@@ -890,6 +893,7 @@ function renderTop() {
   const asks = [...S.members.flatMap(m => m.instances.slice(0, 1).map(i => ({ ...i, nm: m.name }))), ...S.sessions.map(s => ({ ...s, nm: "Claude" }))]
     .filter(x => x.state === "waiting");
   $("#setup-banner").classList.toggle("show", S.setup === "pending");
+  applyRooms();
   const a = $("#alert");
   if (asks.length) {
     a.classList.add("show");
@@ -983,7 +987,14 @@ function isoLayout() {
   }
   return slots;
 }
-const roomOn = id => !UI || UI.rooms[id] !== false;
+const hasAdvisors = () => !!S && S.members.some(m => m.zone === "advisor");
+const roomOn = id => (!UI || UI.rooms[id] !== false) && (id !== "advisor" || hasAdvisors());
+function applyRooms() {  // advisor room only with advisors; the qa/advisor/infra row shares 12 columns among visible rooms
+  const b = document.body.classList;
+  b.toggle("no-advisor", !roomOn("advisor"));
+  const n = ["qa", "advisor", "infra"].filter(roomOn).length;
+  b.toggle("rooms-row-2", n === 2); b.toggle("rooms-row-1", n === 1);
+}
 function renderIso() {
   const sig = Object.entries(UI?.rooms || {}).join() + "|" + S.members.map(m => m.id + m.zone + m.color).join() + "|" + S.sessions.slice(0, 5).map(s => s.key).join() + "|" + S.contractors.slice(0, 10).map(c => c.key).join();
   const svg = $("#iso-svg"), ov = $("#iso-ov");
@@ -1246,6 +1257,7 @@ function applyUI(ui) {
   b.toggle("no-aside", !ui.sidePanel);
   for (const k of ["stats", "hint", "beams", "alert"]) b.toggle("no-" + k, !ui[k]);
   for (const k of ["lounge", "qa", "infra", "bench"]) b.toggle("no-" + k, !ui.rooms[k]);
+  applyRooms();
   document.querySelectorAll("nav.pages [data-page]").forEach(a => a.style.display = ui.pages[a.dataset.page] ? "" : "none");
   document.querySelectorAll(".tab").forEach(t => t.parentElement.style.display = ui.tabs[t.dataset.p] ? "" : "none");
   $(".tabs").style.display = tabs.length ? "" : "none";

@@ -321,7 +321,7 @@ $("#pm-cmd").addEventListener("input", e => { draft.pmCommand = e.target.value; 
 
 /* ---------- layout & windows: saved on change ---------- */
 const TABS = [["board", "Task board", "assignments by column: clarify, in progress, failed review, done"], ["boards", "Tasks", "the PM's tasks with tokens and cost"], ["feed", "Live feed", "every tool call and message across the team"]];
-const ROOMS = [["lounge", "Claude sessions", "lead sessions you're chatting with"], ["qa", "Quality", "tester and integration checker"], ["infra", "Infrastructure", "cloud and access agents"], ["bench", "Contractors", "built-in helper agents (Explore, Plan…)"]];
+const ROOMS = [["lounge", "Claude sessions", "lead sessions you're chatting with"], ["qa", "Quality", "tester and integration checker"], ["advisor", "Advisors", "read-only domain reviewers (shown when the team has advisors)"], ["infra", "Infrastructure", "cloud and access agents"], ["bench", "Contractors", "built-in helper agents (Explore, Plan…)"]];
 const PAGES = [["brain", "Brain", "graph of what the team knows and touched"], ["architecture", "Architecture", "system map of the repositories"]];
 const DISPLAY = [["stats", "Token and cost totals", "the pills in the office's top bar"], ["beams", "Assignment lines", "lines from the PM to the agents it's waiting on"], ["alert", "\"Needs you\" banner", "the red bar when the PM asks you something"], ["hint", "\"Talk to your PM\" hint", "the line under the side panel"]];
 const toggle = (path, label, note, on, disabled) => `<div class="row"><div class="t">${esc(label)}<small>${esc(note)}</small></div>

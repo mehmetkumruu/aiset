@@ -144,6 +144,9 @@ class OfficeSettingsTest(unittest.TestCase):
         self.assertFalse(s["ui"]["tabs"]["board"])  # earlier changes are kept
         self.assertFalse(settings.load()["ui"]["rooms"]["bench"])
 
+    def test_advisor_room_is_on_by_default(self):
+        self.assertTrue(settings._clean({})["ui"]["rooms"]["advisor"])
+
 
 if __name__ == "__main__":
     unittest.main()
