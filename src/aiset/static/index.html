@@ -79,6 +79,8 @@ nav.pages a:hover { color: var(--text); }
 #alert.show { display: flex; }
 #alert .bell { animation: wiggle 1.2s infinite; display: inline-block; }
 @keyframes wiggle { 0%,100% { transform: rotate(0);} 20% { transform: rotate(-14deg);} 40% { transform: rotate(12deg);} 60% { transform: rotate(-6deg);} }
+#setup-banner { display: none; align-items: center; gap: 12px; padding: 10px 18px; background: linear-gradient(90deg, rgba(168,85,247,.16), rgba(168,85,247,.03)); border-bottom: 1px solid rgba(168,85,247,.28); font-size: 13.5px; }
+#setup-banner.show { display: flex; }
 #alert code { background: rgba(0,0,0,.35); padding: 2px 7px; border-radius: 6px; font-family: var(--mono); font-size: 12px; }
 
 /* ---------- layout ---------- */
@@ -102,12 +104,13 @@ main { flex: 1; display: grid; grid-template-columns: 1fr 410px; min-height: 0; 
 .room.pm { grid-column: span 5; background: linear-gradient(140deg, rgba(236,72,153,.10), rgba(139,124,246,.05) 45%, rgba(255,255,255,.012) 75%); border-color: rgba(236,72,153,.25); }
 .room.lounge { grid-column: span 7; }
 .room.eng { grid-column: span 12; }
-.room.qa { grid-column: span 6; }
-.room.infra { grid-column: span 6; }
+.room.qa { grid-column: span 4; }
+.room.advisor { grid-column: span 4; }
+.room.infra { grid-column: span 4; }
 .room.bench { grid-column: span 12; }
 .desks { display: flex; flex-wrap: wrap; gap: 12px; }
 .room.eng .desks > .desk { flex: 1 1 260px; }
-.room.qa .desks > .desk, .room.infra .desks > .desk { flex: 1 1 240px; }
+.room.qa .desks > .desk, .room.advisor .desks > .desk, .room.infra .desks > .desk { flex: 1 1 240px; }
 
 /* ---------- isometric office ---------- */
 .viewtoggle { position: sticky; top: 12px; float: right; margin: 12px 14px -48px 0; z-index: 6; display: flex; gap: 2px; background: var(--glass); backdrop-filter: blur(12px); border: 1px solid var(--room-line); border-radius: 10px; padding: 3px; box-shadow: var(--shadow); }
@@ -426,6 +429,7 @@ body.no-lounge .room.pm { grid-column: span 12; }
   <div class="stats" id="stats"></div>
 </header>
 <div id="alert"><span class="bell">🔔</span><span id="alert-text"></span></div>
+<div id="setup-banner">Team setup pending — start the PM to set up the team.</div>
 <main>
   <div id="floor-wrap">
     <div class="viewtoggle"><button data-v="iso">Isometric</button><button data-v="classic">Classic</button></div>
@@ -436,6 +440,7 @@ body.no-lounge .room.pm { grid-column: span 12; }
       <section class="room lounge"><h2>Claude sessions <span>leads you're chatting with</span></h2><div class="sess" id="z-sessions"></div></section>
       <section class="room eng"><h2>Engineering <span>service owners</span></h2><div class="desks" id="z-eng"></div></section>
       <section class="room qa"><h2>Quality <span>testing &amp; cross-service checks</span></h2><div class="desks" id="z-qa"></div></section>
+      <section class="room advisor"><h2>Advisors <span>domain review</span></h2><div class="desks" id="z-advisor"></div></section>
       <section class="room infra"><h2>Infrastructure <span>cloud &amp; access</span></h2><div class="desks" id="z-infra"></div></section>
       <section class="room bench"><h2>Contractors <span>built-in helper agents (Explore, Plan, general-purpose…)</span></h2><div class="desks" id="z-bench"></div></section>
     </div>
@@ -580,7 +585,7 @@ function memberView(m) {
 }
 
 function renderMembers() {
-  const zones = { pm: $("#z-pm"), eng: $("#z-eng"), qa: $("#z-qa"), infra: $("#z-infra") };
+  const zones = { pm: $("#z-pm"), eng: $("#z-eng"), qa: $("#z-qa"), advisor: $("#z-advisor"), infra: $("#z-infra") };
   for (const m of S.members) {
     const z = zones[m.zone] || zones.eng;
     const el = upsert(z, m.id, () => deskEl(m.id, m.color));
@@ -884,6 +889,7 @@ function renderTop() {
    + `<span class="stat">window <b>${S.windowHours}h</b></span>`;
   const asks = [...S.members.flatMap(m => m.instances.slice(0, 1).map(i => ({ ...i, nm: m.name }))), ...S.sessions.map(s => ({ ...s, nm: "Claude" }))]
     .filter(x => x.state === "waiting");
+  $("#setup-banner").classList.toggle("show", S.setup === "pending");
   const a = $("#alert");
   if (asks.length) {
     a.classList.add("show");
@@ -903,8 +909,9 @@ const ISO_ROOMS = [
   { id: "pm", zone: "pm", x: 0, y: 0, w: 7, d: 6, label: "PM Office", tint: "rgba(236,72,153,.10)" },
   { id: "lounge", x: 8, y: 0, w: 13, d: 6, label: "Claude sessions", tint: "rgba(56,189,248,.05)" },
   { id: "eng", zone: "eng", x: 0, y: 7, w: 21, d: 6, label: "Engineering", tint: "rgba(34,197,94,.05)" },
-  { id: "qa", zone: "qa", x: 0, y: 14, w: 10, d: 6, label: "Quality", tint: "rgba(234,179,8,.05)" },
-  { id: "infra", zone: "infra", x: 11, y: 14, w: 10, d: 6, label: "Infrastructure", tint: "rgba(249,115,22,.05)" },
+  { id: "qa", zone: "qa", x: 0, y: 14, w: 6, d: 6, label: "Quality", tint: "rgba(234,179,8,.05)" },
+  { id: "advisor", zone: "advisor", x: 7, y: 14, w: 6, d: 6, label: "Advisors", tint: "rgba(168,85,247,.05)" },
+  { id: "infra", zone: "infra", x: 14, y: 14, w: 7, d: 6, label: "Infrastructure", tint: "rgba(249,115,22,.05)" },
   { id: "bench", x: 0, y: 21, w: 21, d: 5, label: "Contractors", tint: "rgba(148,163,184,.04)" },
 ];
 const ISO_MAX = ISO_ROOMS.reduce((a, r) => [Math.max(a[0], r.x + r.w), Math.max(a[1], r.y + r.d)], [0, 0]);
