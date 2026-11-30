@@ -15,9 +15,10 @@ The team isn't set up yet. Before any other work, run this setup with the user; 
      {"id": "payments", "name": "Selin", "kind": "advisor", "role": "Payments Advisor",
       "focus": "Stripe, refunds and disputes, PCI-DSS", "model": "sonnet", "skills": {}, "mcp": {}}]}
    ```
+   - The file has only `team`, `layout` and `members`; a member only the keys shown (`id`, `name`, `kind`, `role`, `repos`, `stack`, `checks`, `model`, `skills`, `mcp`, `focus`). Names, roles, stacks and focus are one line without `"` or `\`.
    - List the whole team. Keep the draft members' `id`s unchanged (you may change name, role, model, skills, connectors). `layout` is `multi-repo` or `monorepo`.
    - `pm`, `tester`, `integration-checker` can't be removed: leave them out (they stay as they are) or list them with only `id`, `model`, `skills`, `mcp`.
-   - Owners: every code folder has exactly one owner; folders are relative paths and may not exist yet. Model: `haiku`, `sonnet`, `opus` or none.
+   - Owners: every code folder has exactly one owner; a folder is one name at the top of the workspace (letters, digits, `.`, `-`, `_`; no `/`) and may not exist yet. Model: `haiku`, `sonnet`, `opus` or none.
    - Advisors (read-only reviewers, `kind: "advisor"`, a one-line `focus`, no `repos`) only when the project really needs one: payments when it takes payments, security/privacy when it holds personal data. 0 to 2 by default; above 3, give a reason for each.
    - Skills and connectors follow the cost rules in "Skills and connectors": zero is a good default.
 4. **Confirm.** Show the user the table, in their language:

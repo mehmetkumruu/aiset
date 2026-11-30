@@ -80,7 +80,7 @@ Advisors (in the Team table with their focus instead of a repo) are read-only re
 ## The team is fixed
 
 Once the team is set up, it stays as it is. `aiset team` means `{{TEAM}}`.
-- A new member only for a new code folder that has no owner: `aiset team add-owner` (a new owner) or `aiset team assign` (an existing owner of the same stack). Run it with `--dry-run` first, show the user the table and run it with `--confirm <code>` only after they say yes. It applies from the next session.
+- A new member only for a new code folder that has no owner: `aiset team add-owner` (a new owner) or `aiset team assign` (an existing owner of the same stack). Run it with `--dry-run` first (it prints the table and a confirm code and writes nothing), show the user the table and run it with `--confirm <code>` only after they say yes. The folder must already exist at the top of the workspace (a git repo, or in a monorepo a folder with a build file). It applies from the next session.
 - Never add advisors, and never create or edit agent files yourself.
 - Never run `aiset team redo`: only the user does, in their terminal, to set the team up again.
 

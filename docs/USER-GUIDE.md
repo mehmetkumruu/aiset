@@ -79,11 +79,11 @@ aiset team add-owner --id mobile --name Ada --role "Mobile Engineer" --folder mo
 aiset team assign --folder tools --to backend
 ```
 
-Run either without `--confirm` to see the table and code, then again with `--confirm <code>`. `add-owner` is only for a new folder nobody owns; `assign` gives such a folder to an existing owner. Advisors can't be added later. Skills and connectors stay dynamic: `aiset skills` still works at any time.
+Run either without `--confirm` (or with `--dry-run`) to see the table and code, then again with `--confirm <code>`. `add-owner` is only for a new folder nobody owns; `assign` gives such a folder to an existing owner. The folder must already exist as a code folder `aiset-init` finds at the top of the workspace (a git repository, or in a monorepo a folder with a build file); folder names are one level (letters, digits, `.`, `-`, `_`), so `services/api` can't be owned on its own. Advisors can't be added later. Skills and connectors stay dynamic: `aiset skills` still works at any time.
 
 **Reopening the setup.** `aiset team redo` sets the setup back to pending. You run it, never the PM; then start the PM again and it repeats the setup.
 
-All `aiset team` commands take `--workspace <folder or team name>` and `--json`.
+All `aiset team` commands take `--workspace <folder or team name>` and `--json`. The commands that change the team (`apply`, `add-owner`, `assign`, `redo`) need to know which team: run them inside the workspace, or pass `--workspace`; they print the team and folder they changed. `show` and `propose` fall back to the last team `aiset-init` set up.
 
 ## Use the example team
 
