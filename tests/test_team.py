@@ -33,7 +33,7 @@ def fixed():
 
 
 def prop(*members, **kw):
-    p = {"members": fixed() + list(members)}
+    p = {"members": list(members)}
     p.update(kw)
     return p
 
@@ -77,9 +77,18 @@ class TeamTest(unittest.TestCase):
         self.assertErr(self.errors(prop(owner("backend", ["a"], model="gpt"))), "'gpt'")
         self.assertErr(self.errors(prop(owner("Back End", ["a"]))), "'Back End'")
         self.assertErr(self.errors(prop(owner("web", ["web"])), scanned=["api", "web"]), "'api'")
-        p = {"members": [m for m in prop(owner("backend", ["a"]))["members"] if m["id"] != "tester"]}
-        d = {"members": fixed()}
-        self.assertErr(self.errors(p, draft=d), "'tester'")
+        for extra in ({"repos": ["x"]}, {"kind": "advisor"}, {"role": "Dev"}, {"focus": "f"}):
+            self.assertErr(self.errors(prop({"id": "tester", **extra})), "'tester'")
+        self.assertEqual(self.errors(prop({"id": "tester", "model": "opus", "skills": [], "mcp": []})), [])
+
+    def test_fixed_members_may_be_omitted(self):
+        p = prop(owner("backend", ["backend"]))
+        draft = {"members": fixed()}
+        self.assertEqual(self.errors(p, draft=draft), [])
+        roster, dropped = team.merge(p, draft)
+        ids = [m["id"] for m in roster["members"]]
+        self.assertEqual(ids[:3], ["pm", "tester", "integration-checker"])
+        self.assertEqual(dropped, [])
 
     def test_validate_warns(self):
         advs = [advisor(f"adv{i}") for i in range(4)]
@@ -95,8 +104,7 @@ class TeamTest(unittest.TestCase):
 
     def test_merge_keeps_fixed_members_and_marks_done(self):
         draft = {"layout": "monorepo", "members": fixed() + [owner("old", ["old"])]}
-        p = prop(owner("backend", ["backend"], stack="Python"), advisor("sec"))
-        p["members"][1]["model"] = "sonnet"
+        p = prop({"id": "tester", "model": "sonnet"}, owner("backend", ["backend"], stack="Python"), advisor("sec"))
         roster, dropped = team.merge(p, draft)
         ids = [m["id"] for m in roster["members"]]
         for fid in ("pm", "tester", "integration-checker"):

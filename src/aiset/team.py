@@ -73,6 +73,9 @@ def validate(proposal, draft, scanned):
         if m.get("model") and m["model"] not in MODELS:
             errors.append(f"model '{m['model']}' of '{mid}' must be one of {', '.join(MODELS)}")
         if mid in fixed_ids:
+            extra = sorted(k for k in m if k not in ("id", *OVERRIDES))
+            if extra:
+                errors.append(f"fixed member '{mid}' only accepts model, skills and mcp (found {', '.join(extra)})")
             continue
         if _is_advisor(m):
             advisors += 1
@@ -96,8 +99,6 @@ def validate(proposal, draft, scanned):
     for old in (draft or {}).get("members", []):
         oid = old.get("id")
         if oid in fixed_ids:
-            if oid not in ids:
-                errors.append(f"'{oid}' is a fixed member and cannot be removed")
             continue
         if _is_advisor(old) or oid in ids:
             continue
