@@ -3,15 +3,17 @@
   aiset team [show]                     setup state, layout, members (kind, area or focus), unowned and planned folders
   aiset team propose [--file PATH]      check .claude/team/setup/proposal.json; print the table and a confirm code
   aiset team apply --confirm CODE       write the proposed team (only while setup is pending)
-  aiset team add-owner --id --name --role --folder --stack [--checks C ...] [--model M] --why TEXT [--confirm CODE]
+  aiset team add-owner --id --name --role --folder --stack [--checks C ...] [--model M] --why TEXT [--dry-run | --confirm CODE]
                                         after setup: a new owner for a folder nobody owns
-  aiset team assign --folder F --to ID [--confirm CODE]
+  aiset team assign --folder F --to ID [--dry-run | --confirm CODE]
                                         after setup: give a folder nobody owns to an existing owner
   aiset team redo                       set the team back to pending (the user runs this, never the PM)
   Every command takes --json and --workspace <folder|team>.
 
-Without --confirm, add-owner and assign print the change and its code; the same command with --confirm <code>
-writes it. Agent files are read when a session starts, so every change applies from the next session.
+Without --confirm (or with --dry-run), add-owner and assign print the change and its code; the same command with
+--confirm <code> writes it. Their folder is a single-level folder that aiset-init's scan finds and nobody owns.
+apply, add-owner, assign and redo need --workspace, AISET_WORKSPACE or a team folder around the current one.
+Agent files are read when a session starts, so every change applies from the next session.
 
 init_team is imported lazily inside functions: init_team imports this module.
 """
@@ -41,13 +43,19 @@ def _init_team():
     return init_team
 
 
+OS_JUNK = (".ds_store", "thumbs.db", "desktop.ini")
+
+
 def is_empty_project(ws):
-    """No scanned repos and nothing but notes (*.md / *.txt) outside dot-directories."""
+    """No scanned repos and nothing but notes (*.md / *.txt) outside dot-directories (dot-files and the files
+    Finder or Explorer leave behind don't count)."""
     if _init_team().scan(ws):
         return False
     for _root, dirs, files in os.walk(ws):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         for f in files:
+            if f.startswith(".") or f.lower() in OS_JUNK:
+                continue
             if not f.lower().endswith((".md", ".txt")):
                 return False
     return True
@@ -62,12 +70,6 @@ def _is_advisor(m):
     return m.get("kind") == "advisor"
 
 
-def _folder_ok(f):
-    if not isinstance(f, str) or not f or f.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", f):
-        return False
-    return ".." not in f.replace("\\", "/").split("/")
-
-
 def _norm(f):
     f = f.replace("\\", "/")
     while f.startswith("./"):
@@ -75,16 +77,79 @@ def _norm(f):
     return f.strip("/") or "."
 
 
+# Every proposal or CLI value that reaches an agent file (YAML frontmatter) or a path goes through the checks
+# below (validate / folder) and the allow-list (clean); merge, add-owner and assign only see cleaned values.
+# The patterns are used with fullmatch: with match, `$` would accept a trailing newline.
+FOLDER = re.compile(r"^[A-Za-z0-9._-]+$")  # one level: scan() only finds top-level folders
+TEAM_NAME = re.compile(r"^\w[\w .-]{0,63}$")
+KIT_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.:@/-]{0,99}$")
+UNSAFE = re.compile(r'["\\\x00-\x1f\x7f]')  # breaks a YAML double-quoted line (quote, escape, newline)
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+TOP_KEYS = ("team", "layout", "members")
+MEMBER_KEYS = ("id", "name", "kind", "role", "repos", "stack", "checks", "model", "skills", "mcp", "focus")
 TEXT_FIELDS = ("name", "role", "focus", "stack")  # they end up in the agent file's YAML description
+KINDS = ("owner", "advisor")
+
+
+def folder(f):
+    """f as a code-area folder name (``./api/`` -> ``api``), or None when it isn't a single-level name inside the
+    workspace made of letters, digits, dots, dashes and underscores."""
+    if not isinstance(f, str) or not f or f.startswith(("/", "\\")):
+        return None
+    n = _norm(f)
+    if not FOLDER.fullmatch(n) or (n != "." and not n.strip(".")):
+        return None
+    return n
+
+
+def _folder_error(f, who=""):
+    return (f"folder '{f}'{who} must be one folder name at the top of the workspace "
+            "(letters, digits, '.', '-', '_'; no '/' or '..')")
+
+
+def _text_errors(m, mid):
+    errors = []
+    for k in TEXT_FIELDS:
+        if k in m and not (isinstance(m[k], str) and not UNSAFE.search(m[k])):
+            errors.append(f"{k} of '{mid}' must be one line of text without double quotes or backslashes")
+    return errors
+
+
+def _kit_errors(m, mid):
+    errors = []
+    for k in ("skills", "mcp"):
+        v = m.get(k)
+        if not v:
+            continue
+        if not isinstance(v, dict):
+            errors.append(f"{k} of '{mid}' must be an object: name -> why")
+            continue
+        for name, why in v.items():
+            if not KIT_NAME.fullmatch(name) or not isinstance(why, str) or CONTROL.search(why):
+                errors.append(f"{k} '{name}' of '{mid}' needs a plain name and a one-line why")
+    return errors
+
+
+def _top_errors(proposal, draft):
+    errors = [f"unknown top-level key '{k}' (a proposal has only {', '.join(TOP_KEYS)})"
+              for k in proposal if k not in TOP_KEYS]
+    team = proposal.get("team")
+    if team is not None and team != (draft or {}).get("team") and not (isinstance(team, str) and TEAM_NAME.fullmatch(team)):
+        errors.append(f"team {json.dumps(team, ensure_ascii=False)} must be one short line of letters, digits, "
+                      "spaces, '.', '-' or '_'")
+    if proposal.get("layout") not in (None, "multi-repo", "monorepo"):
+        errors.append(f"layout '{proposal['layout']}' must be multi-repo or monorepo")
+    return errors
 
 
 def validate(proposal, draft, scanned):
     """Return (errors, warnings) for a proposal against the current roster and the scanned folders."""
     fixed_ids = _init_team().FIXED_IDS
-    errors, warnings = [], []
+    errors, warnings = _top_errors(proposal, draft), []
     members = proposal.get("members") or []
     if not isinstance(members, list):
-        return ["members must be a list"], warnings
+        return errors + ["members must be a list"], warnings
+    fixed_names = {m.get("name") for m in (draft or {}).get("members", []) if m.get("id") in fixed_ids}
     ids, names, owners = set(), set(), {}
     advisors = 0
     for m in members:
@@ -92,16 +157,11 @@ def validate(proposal, draft, scanned):
             errors.append(f"member '{m}' must be an object with an id")
             continue
         mid = m.get("id", "")
-        if not isinstance(mid, str) or not SLUG.match(mid):
+        if not isinstance(mid, str) or not SLUG.fullmatch(mid):
             errors.append(f"id '{mid}' is not a valid slug (lowercase letters, digits, dashes)")
             if not isinstance(mid, str):
                 continue
-        for k in TEXT_FIELDS:
-            if isinstance(m.get(k), str) and re.search(r'["\r\n]', m[k]):
-                errors.append(f"{k} of '{mid}' must be one line without double quotes")
-        for k in ("skills", "mcp"):
-            if m.get(k) and not isinstance(m[k], dict):
-                errors.append(f"{k} of '{mid}' must be an object: name -> why")
+        errors += _text_errors(m, mid) + _kit_errors(m, mid)
         if mid in ids:
             errors.append(f"duplicate id '{mid}'")
         ids.add(mid)
@@ -109,6 +169,8 @@ def validate(proposal, draft, scanned):
         if name:
             if name in names:
                 errors.append(f"duplicate name '{name}'")
+            if mid not in fixed_ids and name in fixed_names:
+                errors.append(f"name '{name}' of '{mid}' is taken by a core member")
             names.add(name)
         if m.get("model") and m["model"] not in MODELS:
             errors.append(f"model '{m['model']}' of '{mid}' must be one of {', '.join(MODELS)}")
@@ -117,21 +179,32 @@ def validate(proposal, draft, scanned):
             if extra:
                 errors.append(f"fixed member '{mid}' only accepts model, skills and mcp (found {', '.join(extra)})")
             continue
+        if m.get("kind") is not None and m["kind"] not in KINDS:
+            errors.append(f"kind '{m['kind']}' of '{mid}' must be owner or advisor")
+        for k in ("name", "role"):
+            if not m.get(k):
+                errors.append(f"'{mid}' needs a {k}")
+        checks = m.get("checks", [])
+        if not isinstance(checks, list) or any(not isinstance(c, str) or CONTROL.search(c) for c in checks):
+            errors.append(f"checks of '{mid}' must be a list of one-line commands")
+        repos = m.get("repos") or []
+        if not isinstance(repos, list):
+            errors.append(f"repos of '{mid}' must be a list of folder names")
+            repos = []
         if _is_advisor(m):
             advisors += 1
-            if m.get("repos"):
+            if repos:
                 errors.append(f"advisor '{mid}' must not have repos")
             if not str(m.get("focus") or "").strip():
                 errors.append(f"advisor '{mid}' needs a focus")
             continue
-        repos = m.get("repos") or []
         if not repos:
             errors.append(f"owner '{mid}' needs at least one folder")
         for f in repos:
-            if not _folder_ok(f):
-                errors.append(f"folder '{f}' of '{mid}' must be relative and inside the workspace")
+            key = folder(f)
+            if key is None:
+                errors.append(_folder_error(f, f" of '{mid}'"))
                 continue
-            key = _norm(f)
             if key in owners and owners[key] != mid:
                 errors.append(f"folder '{key}' has two owners ('{owners[key]}' and '{mid}')")
             owners.setdefault(key, mid)
@@ -155,31 +228,52 @@ def validate(proposal, draft, scanned):
     return errors, warnings
 
 
-KEEP = ("color", "knowledge")  # draft-only fields a re-proposed member keeps
+def clean(proposal):
+    """The proposal rebuilt from the allow-listed keys only, with folders normalised (``./api/`` -> ``api``).
+    Knowledge, zone, duty and colour never come from a proposal (finish and merge set them). Run validate first:
+    values that don't pass are dropped here, not repaired."""
+    out = {k: proposal[k] for k in ("team", "layout") if proposal.get(k)}
+    members = []
+    for src in proposal.get("members") or []:
+        if not isinstance(src, dict) or not isinstance(src.get("id"), str):
+            continue
+        m = {k: src[k] for k in MEMBER_KEYS if k in src}
+        if isinstance(m.get("repos"), list):
+            m["repos"] = [f for f in (folder(x) for x in m["repos"]) if f]
+        else:
+            m.pop("repos", None)
+        members.append(m)
+    out["members"] = members
+    return out
+
+
+KEEP = ("color",)  # draft-only fields a re-proposed member keeps
 
 
 def finish(m):
     """Fill the fields a roster member needs (knowledge, zone, kind, duty) from what a proposal gives; in place."""
-    m.setdefault("knowledge", m["id"] + ".md")
+    m["knowledge"] = m["id"] + ".md"  # the id is a slug: the brief stays inside knowledge/
     if _is_advisor(m):
         m["zone"] = "advisor"
+        m["duty"] = m.get("focus", "")
         return m
     m["kind"] = "owner"
-    m.setdefault("zone", "infra" if "DevOps" in str(m.get("role", "")) else "eng")
-    if not m.get("duty"):
-        parts = [" ".join(m.get("repos") or [])]
-        if m.get("stack"):
-            parts.append(m["stack"])
-        m["duty"] = " · ".join(parts)
+    m["zone"] = "infra" if "DevOps" in str(m.get("role", "")) else "eng"
+    parts = [" ".join(m.get("repos") or [])]
+    if m.get("stack"):
+        parts.append(m["stack"])
+    m["duty"] = " · ".join(parts)
     return m
 
 
-def merge(proposal, draft):
-    """Build the new roster; return (roster, dropped_ids)."""
+def merge(proposal, draft, ws=None):
+    """Build the new roster from the cleaned proposal; return (roster, dropped_ids). ws: the workspace, for the
+    layout when neither the proposal nor the draft has one."""
     it = _init_team()
+    proposal = clean(proposal)
     draft = draft or {}
     old = {m["id"]: m for m in draft.get("members", []) if "id" in m}
-    new = {m["id"]: m for m in proposal.get("members", []) if "id" in m}
+    new = {m["id"]: m for m in proposal["members"]}
     members = []
     for fid in it.FIXED_IDS:
         base = old.get(fid) or new.get(fid)
@@ -194,24 +288,24 @@ def merge(proposal, draft):
                     m.pop(k, None)
         members.append(m)
     pos = 0
-    for src in proposal.get("members", []):
-        if src.get("id") in it.FIXED_IDS:
+    for src in proposal["members"]:
+        if src["id"] in it.FIXED_IDS:
             continue
         m = dict(src)
-        for k in KEEP:  # a re-proposed draft member keeps its colour and brief
-            if k not in m and k in old.get(m["id"], {}):
+        for k in KEEP:  # a re-proposed draft member keeps its colour
+            if k in old.get(m["id"], {}):
                 m[k] = old[m["id"]][k]
         if "color" not in m:
             m["color"] = it.COLORS[pos % len(it.COLORS)]
             pos += 1
         members.append(finish(m))
     roster = {k: v for k, v in draft.items() if k != "members"}
-    for k in ("team", "pmCommand", "group"):
-        if proposal.get(k):
-            roster[k] = proposal[k]
+    if proposal.get("team"):
+        roster["team"] = proposal["team"]
     roster["members"] = members
     roster["setup"] = "done"
-    roster["layout"] = proposal.get("layout") or draft.get("layout") or "multi-repo"
+    roster["layout"] = (proposal.get("layout") or draft.get("layout")
+                        or ("monorepo" if ws and it.is_monorepo(ws) else "multi-repo"))
     dropped = [i for i, m in old.items() if i not in new and i not in it.FIXED_IDS]
     return roster, dropped
 
@@ -275,12 +369,17 @@ def _repos(ws, roster):
 
 
 def _write_team(ws, roster):
-    """roster.json, the agent files and the briefs; returns a note on agent files kept as the user edited them."""
+    """The agent files, the briefs, then roster.json last (a failure on the way leaves the old roster, e.g. a
+    pending setup, in place). Returns a note on agent files kept as the user edited them."""
     it = _init_team()
-    _save_roster(ws, roster)
     _, kept = it.write_agents(ws, roster, _repos(ws, roster), False)
     it.write_briefs(ws, roster)
+    _save_roster(ws, roster)
     return f"kept your edits (not rewritten): {', '.join(kept)}" if kept else ""
+
+
+def _where(ws, roster):
+    return f"team '{roster.get('team', '')}' in {ws}"
 
 
 def _restart(roster):
@@ -327,17 +426,18 @@ def _same(k, v):
     return v or None
 
 
-def _changes(proposal, draft):
-    """id -> added / changed / "" for each proposed member, compared with the draft roster."""
+def _changes(members, draft):
+    """id -> added / changed / "" for each member of the merged roster, compared with the draft roster (so a
+    field the draft had and the proposal left out counts as a change)."""
     old = {m.get("id"): m for m in draft.get("members", []) if isinstance(m, dict)}
     out = {}
-    for src in proposal.get("members", []):
-        o = old.get(src["id"])
+    for m in members:
+        o = old.get(m["id"])
         if o is None:
-            out[src["id"]] = "added"
+            out[m["id"]] = "added"
         else:
-            diff = any(_same(k, v) != _same(k, o.get(k)) for k, v in src.items() if k != "id")
-            out[src["id"]] = "changed" if diff else ""
+            diff = any(_same(k, m.get(k)) != _same(k, o.get(k)) for k in MEMBER_KEYS if k != "id")
+            out[m["id"]] = "changed" if diff else ""
     return out
 
 
@@ -360,15 +460,13 @@ def _check(ws, roster, path):
     proposal = _load(path, "proposal")
     scanned = [r["name"] for r in _init_team().scan(ws)]
     errors, warnings = validate(proposal, roster, scanned)
-    if proposal.get("layout") not in (None, "multi-repo", "monorepo"):
-        errors.append(f"layout '{proposal['layout']}' must be multi-repo or monorepo")
     if errors:
         return {"proposal": proposal, "errors": errors, "warnings": warnings}
-    changes = _changes(proposal, roster)
-    new, dropped = merge(proposal, roster)
+    new, dropped = merge(proposal, roster, ws)
+    changes = _changes(new["members"], roster)
     rows = [_row(m, changes.get(m["id"], "")) for m in new["members"]]
     rows += [_row(m, "removed") for m in roster.get("members", []) if m.get("id") in dropped]
-    warnings += _unknown_skills(ws, proposal)
+    warnings += _unknown_skills(ws, clean(proposal))
     if roster.get("setup") != "pending":
         warnings.append("the team setup is not pending: apply will refuse this proposal")
     return {"proposal": proposal, "errors": [], "warnings": warnings, "layout": new["layout"], "members": rows,
@@ -448,80 +546,92 @@ def cmd_apply(ws, roster, args):
     notes = [_drop_agent(ws, mid) for mid in chk["dropped"]]
     if new["layout"] == "monorepo" and not os.path.isdir(os.path.join(ws, ".git")):
         notes.append(_git_init(ws))
-    notes.append(_write_team(ws, new))
+    notes.append(_write_team(ws, new))  # roster.json (setup: done) is written last
     registry.register(new["team"], ws)
-    applied = os.path.join(_team_dir(ws), "setup", f"applied-{datetime.date.today().isoformat()}.json")
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    applied = os.path.join(_team_dir(ws), "setup", f"applied-{stamp}.json")
     os.makedirs(os.path.dirname(applied), exist_ok=True)
     write_text_atomic(applied, json.dumps(chk["proposal"], indent=2, ensure_ascii=False) + "\n", newline="\n")
     notes = [n for n in notes if n]
-    data = {"setup": "done", "members": chk["members"], "dropped": chk["dropped"], "notes": notes,
-            "applied": applied, "restart": _restart(new)}
-    text = [_render(chk["members"]), *notes, f"Team set up; the proposal is saved as {applied}.", _restart(new)]
+    data = {"team": new.get("team", ""), "workspace": ws, "setup": "done", "members": chk["members"],
+            "dropped": chk["dropped"], "notes": notes, "applied": applied, "restart": _restart(new)}
+    text = [_where(ws, new), _render(chk["members"]), *notes, f"Team set up; the proposal is saved as {applied}.",
+            _restart(new)]
     return 0, data, "\n".join(text)
 
 
-def _confirm(args, code, data, text, write):
-    """Without --confirm: show the change and its code. With the right code: write it."""
-    data["confirm"] = code
-    if not args.confirm:
+def _confirm(ws, roster, args, code, data, text, write):
+    """Without --confirm (or with --dry-run): show the change and its code. With the right code: write it."""
+    data.update(team=roster.get("team", ""), workspace=ws, confirm=code)
+    text = f"{_where(ws, roster)}\n{text}"
+    if args.dry_run or not args.confirm:
         return 0, data, f"{text}\nconfirm code: {code}  (show this to the user; after a yes, run the same command with --confirm {code})"
     if args.confirm != code:
         raise TeamError("the confirm code doesn't match this change: run the command without --confirm to see it again")
-    return write()
+    code, out, lines = write()
+    return code, {**data, **out}, f"{_where(ws, roster)}\n{lines}"
+
+
+def _unowned_folder(ws, roster, arg, cmd):
+    """arg as a folder name that aiset-init's scan found and nobody owns yet; TeamError otherwise."""
+    f = folder(arg)
+    if f is None:
+        raise TeamError(_folder_error(arg))
+    if f in _owned(roster):
+        raise TeamError(f"folder '{f}' already has an owner: {cmd} only gives out folders nobody owns")
+    scanned = [r["name"] for r in _init_team().scan(ws)]
+    if f not in unowned(roster, scanned):
+        raise TeamError(f"'{f}' is not a code folder aiset found in {ws} (a git repository, or in a monorepo a folder "
+                        f"with a build file, at the top of the workspace): create it first, then run {cmd} again")
+    return f
 
 
 def cmd_add_owner(ws, roster, args):
     it = _init_team()
     _require(roster, "done", "add-owner")
-    folder = _norm(args.folder) if _folder_ok(args.folder) else args.folder
-    m = {"id": args.id, "name": args.name, "role": args.role, "kind": "owner", "repos": [folder],
+    f = _unowned_folder(ws, roster, args.folder, "add-owner")
+    m = {"id": args.id, "name": args.name, "role": args.role, "kind": "owner", "repos": [f],
          "stack": args.stack, "checks": list(args.checks)}
     m["model"] = args.model or it.default_model(m)  # like every other new engineer: the role's default
-    errors, _ = validate({"members": [m]}, None, [])
+    errors, _ = validate({"members": [m]}, roster, [])
     members = roster.get("members", [])
     if args.id in it.FIXED_IDS or any(x.get("id") == args.id for x in members):
         errors.append(f"id '{args.id}' is taken")
     if any(x.get("name") == args.name for x in members):
         errors.append(f"name '{args.name}' is taken")
-    if folder in _owned(roster):
-        errors.append(f"folder '{folder}' already has an owner: only a folder nobody owns gets a new owner")
     if errors:
         raise TeamError("\n  ".join(errors))
-    new = finish(dict(m))
+    new = finish(clean({"members": [m]})["members"][0])
     new["color"] = it.COLORS[len(members) % len(it.COLORS)]
     row = _row(new, "added")
 
     def write():
         roster["members"] = [*members, new]
         note = _write_team(ws, roster)
-        lines = (f"'{args.id}' owns {folder} now.", note, _restart(roster))
+        lines = (f"'{args.id}' owns {f} now.", note, _restart(roster))
         return 0, {"member": row, "restart": _restart(roster)}, "\n".join(x for x in lines if x)
 
-    return _confirm(args, proposal_digest({"add-owner": m, "why": args.why}), {"member": row, "why": args.why},
+    return _confirm(ws, roster, args, proposal_digest({"add-owner": m, "why": args.why}), {"member": row, "why": args.why},
                     f"{_render([row])}\nwhy: {args.why}", write)
 
 
 def cmd_assign(ws, roster, args):
     _require(roster, "done", "assign")
-    if not _folder_ok(args.folder):
-        raise TeamError(f"folder '{args.folder}' must be relative and inside the workspace")
-    folder = _norm(args.folder)
     m = next((x for x in roster.get("members", []) if x.get("id") == args.to), None)
     if m is None or _kind(m) != "owner":
         owners = ", ".join(x["id"] for x in roster.get("members", []) if _kind(x) == "owner") or "none"
         raise TeamError(f"'{args.to}' is not a code-area owner (owners: {owners})")
-    if folder in _owned(roster):
-        raise TeamError(f"folder '{folder}' already has an owner: assign only gives out folders nobody owns")
+    f = _unowned_folder(ws, roster, args.folder, "assign")
 
     def write():
-        m["repos"] = [*(m.get("repos") or []), folder]
+        m["repos"] = [*(m.get("repos") or []), f]
         note = _write_team(ws, roster)
-        lines = (f"'{m['id']}' owns {folder} now.", note, _restart(roster))
-        return 0, {"folder": folder, "owner": m["id"], "restart": _restart(roster)}, "\n".join(x for x in lines if x)
+        lines = (f"'{m['id']}' owns {f} now.", note, _restart(roster))
+        return 0, {"folder": f, "owner": m["id"], "restart": _restart(roster)}, "\n".join(x for x in lines if x)
 
     has = ", ".join(m.get("repos") or []) or "nothing yet"
-    return _confirm(args, proposal_digest({"assign": folder, "to": m["id"]}), {"folder": folder, "owner": m["id"]},
-                    f"{folder} -> {m['id']} ({m.get('name', '')}), who owns {has}", write)
+    return _confirm(ws, roster, args, proposal_digest({"assign": f, "to": m["id"]}), {"folder": f, "owner": m["id"]},
+                    f"{f} -> {m['id']} ({m.get('name', '')}), who owns {has}", write)
 
 
 def cmd_redo(ws, roster, args):
@@ -539,13 +649,16 @@ def cmd_redo(ws, roster, args):
             write_text_atomic(path, new, newline="\n")
     elif text:
         note = "pm.md has your edits and was not rewritten: run aiset-init --force to give the PM its setup steps"
-    lines = ["The team setup is pending again: the members stay as a draft and the PM runs the setup in its next session.",
+    lines = [_where(ws, roster),
+             "The team setup is pending again: the members stay as a draft and the PM runs the setup in its next session.",
              "Only the user runs `aiset team redo`; the PM never does.", note, _restart(roster)]
-    return 0, {"setup": "pending", "restart": _restart(roster)}, "\n".join(x for x in lines if x)
+    data = {"team": roster.get("team", ""), "workspace": ws, "setup": "pending", "restart": _restart(roster)}
+    return 0, data, "\n".join(x for x in lines if x)
 
 
 COMMANDS = {"show": cmd_show, "propose": cmd_propose, "apply": cmd_apply, "add-owner": cmd_add_owner,
             "assign": cmd_assign, "redo": cmd_redo}
+MUTATING = ("apply", "add-owner", "assign", "redo")  # these need --workspace, AISET_WORKSPACE or an enclosing team
 
 
 def _parser():
@@ -565,10 +678,12 @@ def _parser():
     p.add_argument("--checks", nargs="+", default=[], help="the folder's check commands")
     p.add_argument("--model", choices=MODELS)
     p.add_argument("--confirm", help="the code printed without --confirm")
+    p.add_argument("--dry-run", action="store_true", help="only show the change and its code (as without --confirm)")
     p = sub.add_parser("assign", help="after setup: give a folder nobody owns to an owner")
     p.add_argument("--folder", required=True)
     p.add_argument("--to", required=True, help="the owner's id")
     p.add_argument("--confirm", help="the code printed without --confirm")
+    p.add_argument("--dry-run", action="store_true", help="only show the change and its code (as without --confirm)")
     sub.add_parser("redo", help="set the setup back to pending (the user runs this, never the PM)")
     # global options may also come after the subcommand
     for p in sub.choices.values():
@@ -585,9 +700,14 @@ def main(argv=None):
     args.json = args.json or getattr(args, "json_sub", False)
 
     from . import registry
+    cmd = args.cmd or "show"
     if args.workspace:
         os.environ["AISET_WORKSPACE"] = registry.resolve(args.workspace)
     elif not (os.environ.get("AISET_WORKSPACE") or registry.enclosing(os.getcwd())):
+        if cmd in MUTATING:  # never change a team picked by guesswork
+            print(f"aiset team: {cmd} changes a team, and none was found here: pass --workspace <folder or team name> "
+                  "(or run it inside the workspace)", file=sys.stderr)
+            return 1
         known = registry.workspaces()
         if known:
             os.environ["AISET_WORKSPACE"] = known[0]["path"]
@@ -598,7 +718,7 @@ def main(argv=None):
             raise TeamError("no team here: run aiset-init on the workspace, or pass --workspace")
         roster = _load(os.path.join(_team_dir(ws), "roster.json"), "roster",
                        ": run aiset-init on the workspace, or pass --workspace")
-        code, data, text = COMMANDS[args.cmd or "show"](ws, roster, args)
+        code, data, text = COMMANDS[cmd](ws, roster, args)
     except TeamError as e:
         print(f"aiset team: {e}", file=sys.stderr)
         return 1

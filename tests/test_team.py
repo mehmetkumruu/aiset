@@ -127,13 +127,13 @@ class TeamTest(unittest.TestCase):
         r = {"members": [owner("w", ["web"])]}
         self.assertEqual(team.planned(r, []), ["web"])
 
-    def test_merge_keeps_draft_color_and_knowledge(self):
+    def test_merge_keeps_draft_color_knowledge_is_always_id(self):
         draft = {"members": fixed() + [owner("api", ["api"], color="#123456", knowledge="api-notes.md")]}
         p = prop(owner("web", ["web"]), owner("api", ["api"], name="Ece"))
         roster, _ = team.merge(p, draft)
         by = {m["id"]: m for m in roster["members"]}
         self.assertEqual(by["api"]["color"], "#123456")
-        self.assertEqual(by["api"]["knowledge"], "api-notes.md")
+        self.assertEqual(by["api"]["knowledge"], "api.md")  # ruling: knowledge is always <id>.md
         self.assertEqual(by["api"]["name"], "Ece")
 
     def test_dot_slash_folder_is_the_same_folder(self):
@@ -162,6 +162,76 @@ class TeamTest(unittest.TestCase):
                 self.assertErr(self.errors(prop(owner("api", ["api"], **{field: bad}))), "'api'")
         self.assertErr(self.errors(prop(advisor("sec", focus='PCI "DSS"'))), "'sec'")
         self.assertErr(self.errors(prop(advisor("sec", focus="a\r\nb"))), "'sec'")
+
+    def test_folders_are_single_level_safe_names(self):
+        bad = ['api"\nhooks:\n  PreToolUse: calc\nx: "', "backend/api", "a\\b", "..", "C:x", "/abs", "a b", ""]
+        for f in bad:
+            self.assertTrue(self.errors(prop(owner("api", [f]))), repr(f))
+        self.assertErr(self.errors(prop(owner("api", ["api\n"]))), "'api\n'")  # `$` would match before a final newline
+        self.assertTrue(self.errors(prop(owner("api\n", ["api"]))))
+        self.assertTrue(self.errors(prop(team="Demo\n")))
+        self.assertTrue(self.errors(prop(owner("api", ["api"], mcp={"gh\n": "y"}))))
+        self.assertErr(self.errors(prop(owner("api", "web"))), "list")
+        self.assertErr(self.errors(prop(owner("api", ["web", 3]))), "'api'")
+        self.assertEqual(self.errors(prop(owner("api", ["./api/"]))), [])
+
+    def test_merge_stores_normalised_folders(self):
+        roster, _ = team.merge(prop(owner("api", ["./api/"])), {"members": fixed()})
+        api = next(m for m in roster["members"] if m["id"] == "api")
+        self.assertEqual(api["repos"], ["api"])
+        self.assertEqual(api["duty"], "api")
+
+    def test_team_name_and_top_level_keys(self):
+        self.assertErr(self.errors(prop(team='Demo"\nhooks: calc')), "team")
+        self.assertErr(self.errors(prop(team="De\\mo")), "team")
+        self.assertEqual(self.errors(prop(team="Bean Board")), [])
+        for k in ("pmCommand", "group", "nudge"):
+            self.assertErr(self.errors(prop(**{k: "x"})), k)
+        self.assertErr(self.errors(prop(layout="flat")), "flat")
+
+    def test_unknown_kind_and_backslash_rejected(self):
+        self.assertErr(self.errors(prop(owner("api", ["api"], kind="boss"))), "boss")
+        for field in ("name", "role", "stack"):
+            self.assertErr(self.errors(prop(owner("api", ["api"], **{field: "a\\nb"}))), "'api'")
+        self.assertErr(self.errors(prop(advisor("sec", focus="a\\b"))), "'sec'")
+
+    def test_kit_names_are_safe(self):
+        self.assertErr(self.errors(prop(owner("api", ["api"], mcp={"mcp__x\nhooks: calc": "y"}))), "'api'")
+        self.assertErr(self.errors(prop(owner("api", ["api"], skills={"ok": "two\nlines"}))), "'api'")
+        self.assertEqual(self.errors(prop(owner("api", ["api"], skills={"plugin:skill": "why"}, mcp={"github": "w"}))), [])
+
+    def test_new_names_may_not_clash_with_fixed_members(self):
+        self.assertErr(self.errors(prop(owner("api", ["api"], name="Derya")), draft={"members": fixed()}), "'Derya'")
+
+    def test_proposal_cannot_set_knowledge_zone_duty_or_color(self):
+        draft = {"members": fixed()}
+        p = prop(owner("api", ["api"], knowledge="../../evil.md", zone="pm", duty="boss", color="#000000", pmCommand="x"))
+        roster, _ = team.merge(p, draft)
+        api = next(m for m in roster["members"] if m["id"] == "api")
+        self.assertEqual(api["knowledge"], "api.md")
+        self.assertEqual(api["zone"], "eng")
+        self.assertEqual(api["duty"], "api")
+        self.assertNotEqual(api["color"], "#000000")
+        self.assertNotIn("pmCommand", api)
+
+    def test_advisor_duty_is_its_focus(self):
+        roster, _ = team.merge(prop(advisor("sec", focus="PCI-DSS")), {"members": fixed()})
+        sec = next(m for m in roster["members"] if m["id"] == "sec")
+        self.assertEqual(sec["duty"], "PCI-DSS")
+
+    def test_merge_layout_falls_back_to_the_workspace(self):
+        with tempfile.TemporaryDirectory() as ws:
+            os.makedirs(os.path.join(ws, ".git"))
+            roster, _ = team.merge(prop(), {"members": []}, ws)
+            self.assertEqual(roster["layout"], "monorepo")
+        roster, _ = team.merge(prop(), {"members": []})
+        self.assertEqual(roster["layout"], "multi-repo")
+
+    def test_empty_project_ignores_os_junk_and_dot_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in (".DS_Store", "Thumbs.db", "desktop.ini", ".env.example"):
+                open(os.path.join(d, n), "w").close()
+            self.assertTrue(team.is_empty_project(d))
 
     def test_advisor_tools_stay_read_only(self):
         from aiset import init_team

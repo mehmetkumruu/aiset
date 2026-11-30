@@ -85,6 +85,17 @@ class SetupStatesTest(unittest.TestCase):
             self.run_init()
         self.assertIn("git init", str(cm.exception))
 
+    def test_existing_roster_with_code_but_no_scannable_repo_does_not_stop(self):
+        os.makedirs(os.path.join(self.ws, ".git"))
+        os.makedirs(os.path.join(self.ws, "backend", "cmd"))
+        with open(os.path.join(self.ws, "backend", "cmd", "main.go"), "w", encoding="utf-8") as f:
+            f.write("package main\n")
+        self.write_roster({"team": "Demo", "setup": "done", "layout": "monorepo",
+                           "members": self.fixed() + [self.member("backend", ["backend"])]})
+        roster = self.run_init()
+        self.assertEqual(roster["setup"], "done")
+        self.assertIsNotNone(self.owner_of(roster, "backend"))
+
     def test_new_populated_roster_is_pending(self):
         self.add_repo("service")
         roster = self.run_init()

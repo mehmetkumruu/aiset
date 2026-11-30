@@ -500,9 +500,10 @@ def write_briefs(ws, roster):
     kdir = os.path.join(ws, ".claude", "team", "knowledge")
     made = []
     for m in roster["members"]:
-        if not m.get("knowledge"):
-            continue
-        path = os.path.join(kdir, m["knowledge"])
+        k = m.get("knowledge")
+        if not isinstance(k, str) or k in ("", ".", "..") or re.search(r"[/\\:]", k):
+            continue  # only a plain file name inside knowledge/
+        path = os.path.join(kdir, k)
         if os.path.exists(path):
             continue
         what = ", ".join(m.get("repos") or []) or m.get("focus") or m.get("duty", "")
@@ -532,12 +533,13 @@ def main():
     ws = os.path.abspath(args.folder)
     scanned = repos = scan(ws)
     empty = not repos
-    if empty and not team_mod.is_empty_project(ws):
-        raise SystemExit(f"no git repositories (or, in a monorepo, service folders) under {ws}: run `git init` first")
     team_dir = os.path.join(ws, ".claude", "team")
+    roster_path = os.path.join(team_dir, "roster.json")
+    # a team that exists already (its owners may not have created their folders yet) is updated, never refused
+    if empty and not os.path.exists(roster_path) and not team_mod.is_empty_project(ws):
+        raise SystemExit(f"no git repositories (or, in a monorepo, service folders) under {ws}: run `git init` first")
     for sub in ("knowledge", "tasks", "episodes", "graph"):
         os.makedirs(os.path.join(team_dir, sub), exist_ok=True)
-    roster_path = os.path.join(team_dir, "roster.json")
     old = None
     if os.path.exists(roster_path):
         with open(roster_path, encoding="utf-8-sig") as f:
