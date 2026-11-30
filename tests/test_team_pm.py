@@ -57,6 +57,29 @@ class TeamPMTest(unittest.TestCase):
             self.assertNotIn("aiset team propose", cleared)
             self.assertEqual(set_setup(cleared, done), cleared)
 
+    def test_restart_line_uses_pm_command(self):
+        text, roster = self.pm_text()
+        custom = set_setup(text, {**roster, "setup": "pending", "pmCommand": "shop-pm"})
+        self.assertIn("`shop-pm` in this folder", custom)
+        no_cmd = {k: v for k, v in roster.items() if k != "pmCommand"}
+        default = set_setup(text, {**no_cmd, "setup": "pending"})
+        self.assertIn("`claude --agent pm` in this folder", default)
+        self.assertNotIn("demo-pm", default)
+
+    def test_paths_come_from_team_dir_not_the_text(self):
+        bare = "# PM\n\n## Team\n\n| a | b |\n\n## How a request goes\n\nwork\n"
+        roster = {"team": "Demo", "setup": "pending", "members": []}
+        rel = set_setup(bare, roster)
+        self.assertIn("`.claude/team/project.md`", rel)
+        self.assertIn("`.claude/team/setup/proposal.json`", rel)
+        given = set_setup(bare, roster, "C:\\ws\\.claude\\team")
+        self.assertIn("`C:/ws/.claude/team/project.md`", given)
+        self.assertIn("`C:/ws/.claude/team/setup/proposal.json`", given)
+        # init passes its own team dir
+        text, _ = self.pm_text("pending")
+        team_dir = self.ws.replace("\\", "/") + "/.claude/team"
+        self.assertIn(f"`{team_dir}/setup/proposal.json`", text)
+
     def test_init_writes_block_when_pending(self):
         text, _ = self.pm_text("pending")
         self.assertIn(SETUP_START, text)
@@ -79,6 +102,17 @@ class TeamPMTest(unittest.TestCase):
             after = f.read()
         self.assertNotIn(SETUP_START, after)
         self.assertIn("## How a request goes", after)
+
+    def test_sync_writes_block_with_workspace_team_dir(self):
+        text, roster = self.pm_text()
+        agents = os.path.join(self.ws, ".claude", "agents")
+        self.assertNotIn(SETUP_START, text)
+        with patch.object(sync_names, "AGENTS", agents):
+            sync_names.sync({**roster, "setup": "pending"})
+        with open(os.path.join(agents, "pm.md"), encoding="utf-8") as f:
+            after = f.read()
+        team_dir = self.ws.replace("\\", "/") + "/.claude/team"
+        self.assertIn(f"`{team_dir}/setup/proposal.json`", after)
 
 
 if __name__ == "__main__":

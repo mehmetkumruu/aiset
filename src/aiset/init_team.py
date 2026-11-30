@@ -476,7 +476,7 @@ def write_agents(ws, roster, repos, force):
             continue
         new = set_kit(set_model(render(template, values), m.get("model")), m)  # model and skills from the roster
         if m["id"] == "pm":
-            new = set_setup(set_pinned(new, roster), roster)
+            new = set_setup(set_pinned(new, roster), roster, team_dir)
         if new != old:
             write_text_atomic(path, new, newline="\n")
             written.append(m["id"])

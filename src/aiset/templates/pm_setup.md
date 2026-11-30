@@ -26,4 +26,4 @@ The team isn't set up yet. Before any other work, run this setup with the user; 
 
    Then ask with AskUserQuestion: "Set up this team?" (yes / change something). On changes, edit the proposal and run `aiset team propose` again: the code changes with it.
 5. **Apply**, only after a yes: `aiset team apply --confirm <code>`, with the code from the table the user approved.
-6. **Restart.** New agents appear only in a new session: tell the user to type `/exit` and start the PM again (`{{PM_CMD}}`, or `claude --agent pm` in this folder).
+6. **Restart.** New agents appear only in a new session: tell the user to type `/exit` and start the PM again: `{{PM_CMD}}` in this folder.
