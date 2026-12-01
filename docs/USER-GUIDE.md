@@ -71,6 +71,7 @@ The office shows a "Team setup pending" banner until the setup is applied. `aise
 
 - *Owners* own a code folder and write code. In an empty project the folder doesn't exist yet and is created in the owner's first task: one repo per area with `git init` by default, or a monorepo, where `apply` runs `git init` at the root.
 - *Advisors* have no folder and read-only tools. They review work in their focus (payments, security and privacy, ...). The PM saves their report.
+- *Web research:* the PM and advisors have WebSearch and WebFetch, but only for a question that matters to a decision, and only after you say yes. The PM asks you first; an advisor searches only when its assignment carries a `RESEARCH: <question>` line, which the PM adds after your yes. Engineers and QA have no web tools.
 
 **After setup the team is locked.** The PM may change only these, each printing a confirm code first and needing your yes:
 

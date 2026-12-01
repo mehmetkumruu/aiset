@@ -246,7 +246,7 @@ class TeamTest(unittest.TestCase):
             with open(os.path.join(ws, ".claude", "agents", "pay.md"), encoding="utf-8") as f:
                 text = f.read()
         tools = [line for line in text.split("---")[1].splitlines() if line.startswith("tools:")]
-        self.assertEqual(tools, ["tools: Read, Grep, Glob, Bash, Skill, mcp__stripe"])
+        self.assertEqual(tools, ["tools: Read, Grep, Glob, Bash, WebSearch, WebFetch, Skill, mcp__stripe"])
         self.assertIn("model: opus", text)
 
 
