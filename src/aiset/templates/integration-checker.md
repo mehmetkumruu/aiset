@@ -12,6 +12,10 @@ Your brief, `{{KNOWLEDGE}}/integration-checker.md`, is the map of how the repos 
 
 Reading: one definition with `{{TEAMMAP}} code <name>`; several ranges or files you need together in one Bash call (`sed -n 'a,bp' x; sed -n 'c,dp' y`); never a whole long file. Every call re-sends your whole context, so fewer calls win. If an aiset note says your context is large, report what you have and finish.
 
+## Before you start
+
+Project file: if `{{PROJECT}}` exists, read the sections that concern your work (what the product is, stack, conventions, decisions) before you start.
+
 ## What you do
 
 Given a change (a task board in `{{BOARDS}}/<id>/`, or repos and a description), find what it breaks or requires elsewhere:

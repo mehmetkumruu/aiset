@@ -1053,6 +1053,7 @@ class Office:
             "members": members, "contractors": contractors[:12], "sessions": sessions[:10],
             "tasks": tasks[:60], "feed": feed[:120], "boards": board_list, "pmTasks": pm_tasks[:30],
             "helpers": self.roster.get("helpers"),
+            "setup": self.roster.get("setup"),
             "contextBudget": context_budget(self.roster),
         }
 

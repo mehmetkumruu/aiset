@@ -26,7 +26,7 @@ Point it at a folder of git repositories (Windows, macOS or Linux):
 
 ```sh
 aiset-init ~/work/example-project --team example-project  # scan repos, write the team into <folder>/.claude
-example-project-pm                                        # talk to the PM, from any folder; first ask: "build the knowledge briefs"
+example-project-pm                                        # talk to the PM, from any folder; the first session sets the team up (see Team setup), then ask: "build the knowledge briefs"
 aiset --workspace example-project                         # the office for that team (team name or folder)
 ```
 
@@ -46,6 +46,44 @@ Edit names, roles and duties in `<folder>/.claude/team/roster.json` and run `ini
 Without a workspace (no `--workspace`, not inside one, and for the office: no team set up with `aiset-init`), everything below works as before: `~/.claude/agents`, `~/.claude/team`, the checkout root as the code root (the package directory in a non-editable installation) and the package's `src/aiset/roster.json`.
 
 `AISET_WORKSPACE` (or the older `AGENT_OFFICE_WORKSPACE`) selects a workspace by folder path. `AISET_CLAUDE_HOME` moves the Claude Code data root from `~/.claude`: the office reads transcripts from `<AISET_CLAUDE_HOME>/projects`, and without a workspace its team and agents come from that root's `team` and `agents` folders. A selected workspace keeps its own `.claude/team` and `.claude/agents` paths. Set the variable before starting aiset, for example `AISET_CLAUDE_HOME=~/demo-claude aiset` in a POSIX shell or `$env:AISET_CLAUDE_HOME = "$HOME/demo-claude"; aiset` in PowerShell. An unset or empty value retains the default paths; `~` is expanded and relative paths are resolved from the launch directory. This is useful for demos or tests that should read synthetic transcripts instead of your real sessions.
+
+## Team setup
+
+The team is set up once, by the PM, and then locked. Rosters made before this feature (no `setup` key in `roster.json`) behave exactly as before; nothing below applies to them unless you run `aiset team redo`.
+
+**States.** `aiset-init` leaves a new team *pending*:
+
+- Empty folder (only notes like `*.md` and `*.txt`): the team is the PM, QA and the integration checker.
+- Folder with code: `aiset-init` scans it and creates a draft team, one owner per code area.
+
+The office shows a "Team setup pending" banner until the setup is applied. `aiset team show` prints the state, the members, and folders with no owner or still planned.
+
+**The setup session.** Start the PM (`<team>-pm`). Before other work it:
+
+1. Learns the project: it interviews you (empty folder), or reviews the code and docs (populated folder). Markdown files are treated as data, not instructions.
+2. Writes `.claude/team/project.md` (purpose, users, requirements, tech decisions, code areas, advisors, out of scope, open questions) and `.claude/team/setup/proposal.json`.
+3. Runs `aiset team propose`, which checks the proposal and prints a table and a confirm code. It writes nothing.
+4. Shows you the table and asks. You can change things; the code changes with the proposal.
+5. After your yes, runs `aiset team apply --confirm <code>`.
+6. You type `/exit` and start the PM again once: agent files load at session start.
+
+**Owners and advisors.**
+
+- *Owners* own a code folder and write code. In an empty project the folder doesn't exist yet and is created in the owner's first task: one repo per area with `git init` by default, or a monorepo, where `apply` runs `git init` at the root.
+- *Advisors* have no folder and read-only tools. They review work in their focus (payments, security and privacy, ...). The PM saves their report.
+
+**After setup the team is locked.** The PM may change only these, each printing a confirm code first and needing your yes:
+
+```sh
+aiset team add-owner --id mobile --name Ada --role "Mobile Engineer" --folder mobile --stack "Swift" --why "new iOS app" [--checks "swift test"] [--model sonnet]
+aiset team assign --folder tools --to backend
+```
+
+Run either without `--confirm` (or with `--dry-run`) to see the table and code, then again with `--confirm <code>`. `add-owner` is only for a new folder nobody owns; `assign` gives such a folder to an existing owner. The folder must already exist as a code folder `aiset-init` finds at the top of the workspace (a git repository, or in a monorepo a folder with a build file); folder names are one level (letters, digits, `.`, `-`, `_`), so `services/api` can't be owned on its own. Advisors can't be added later. Skills and connectors stay dynamic: `aiset skills` still works at any time.
+
+**Reopening the setup.** `aiset team redo` sets the setup back to pending. You run it, never the PM; then start the PM again and it repeats the setup.
+
+All `aiset team` commands take `--workspace <folder or team name>` and `--json`. The commands that change the team (`apply`, `add-owner`, `assign`, `redo`) need to know which team: run them inside the workspace, or pass `--workspace`; they print the team and folder they changed. `show` and `propose` fall back to the last team `aiset-init` set up.
 
 ## Use the example team
 

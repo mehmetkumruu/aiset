@@ -74,6 +74,10 @@ nav.pages a:hover { color: var(--text); }
 .tokbar { display: flex; gap: 2px; height: 6px; border-radius: 999px; overflow: hidden; background: rgba(255,255,255,.05); margin: 8px 0 2px; }
 .tokbar i { display: block; height: 100%; border-radius: 999px; min-width: 2px; }
 
+/* ---------- setup banner ---------- */
+#setup-banner { display: none; align-items: center; gap: 12px; padding: 10px 18px; background: linear-gradient(90deg, rgba(168,85,247,.16), rgba(168,85,247,.03)); border-bottom: 1px solid rgba(168,85,247,.28); font-size: 13.5px; }
+#setup-banner.show { display: flex; }
+
 /* ---------- alert banner ---------- */
 #alert { display: none; align-items: center; gap: 12px; padding: 10px 18px; background: linear-gradient(90deg, rgba(251,113,133,.16), rgba(251,113,133,.03)); border-bottom: 1px solid rgba(251,113,133,.28); font-size: 13.5px; }
 #alert.show { display: flex; }
@@ -102,12 +106,13 @@ main { flex: 1; display: grid; grid-template-columns: 1fr 410px; min-height: 0; 
 .room.pm { grid-column: span 5; background: linear-gradient(140deg, rgba(236,72,153,.10), rgba(139,124,246,.05) 45%, rgba(255,255,255,.012) 75%); border-color: rgba(236,72,153,.25); }
 .room.lounge { grid-column: span 7; }
 .room.eng { grid-column: span 12; }
-.room.qa { grid-column: span 6; }
-.room.infra { grid-column: span 6; }
+.room.qa { grid-column: span 4; }
+.room.advisor { grid-column: span 4; }
+.room.infra { grid-column: span 4; }
 .room.bench { grid-column: span 12; }
 .desks { display: flex; flex-wrap: wrap; gap: 12px; }
 .room.eng .desks > .desk { flex: 1 1 260px; }
-.room.qa .desks > .desk, .room.infra .desks > .desk { flex: 1 1 240px; }
+.room.qa .desks > .desk, .room.advisor .desks > .desk, .room.infra .desks > .desk { flex: 1 1 240px; }
 
 /* ---------- isometric office ---------- */
 .viewtoggle { position: sticky; top: 12px; float: right; margin: 12px 14px -48px 0; z-index: 6; display: flex; gap: 2px; background: var(--glass); backdrop-filter: blur(12px); border: 1px solid var(--room-line); border-radius: 10px; padding: 3px; box-shadow: var(--shadow); }
@@ -397,8 +402,9 @@ details.route .rd { color: var(--muted); overflow: hidden; text-overflow: ellips
 /* ---------- what Settings closed ---------- */
 body.no-aside main { grid-template-columns: 1fr; }
 body.no-aside aside, body.no-stats #stats, body.no-hint #hint, body.no-beams #beams, body.no-beams #iso-beams, body.no-alert #alert { display: none !important; }
-body.no-lounge .room.lounge, body.no-qa .room.qa, body.no-infra .room.infra, body.no-bench .room.bench { display: none; }
-body.no-qa .room.infra, body.no-infra .room.qa { grid-column: span 12; }
+body.no-lounge .room.lounge, body.no-qa .room.qa, body.no-advisor .room.advisor, body.no-infra .room.infra, body.no-bench .room.bench { display: none; }
+body.rooms-row-2 .room.qa, body.rooms-row-2 .room.advisor, body.rooms-row-2 .room.infra { grid-column: span 6; }
+body.rooms-row-1 .room.qa, body.rooms-row-1 .room.advisor, body.rooms-row-1 .room.infra { grid-column: span 12; }
 body.no-lounge .room.pm { grid-column: span 12; }
 .notabs { color: var(--faint); font-size: 12.5px; padding: 18px 16px; line-height: 1.55; }
 .notabs a { color: var(--accent); }
@@ -426,6 +432,7 @@ body.no-lounge .room.pm { grid-column: span 12; }
   <div class="stats" id="stats"></div>
 </header>
 <div id="alert"><span class="bell">🔔</span><span id="alert-text"></span></div>
+<div id="setup-banner">Team setup pending — start the PM to set up the team.</div>
 <main>
   <div id="floor-wrap">
     <div class="viewtoggle"><button data-v="iso">Isometric</button><button data-v="classic">Classic</button></div>
@@ -436,6 +443,7 @@ body.no-lounge .room.pm { grid-column: span 12; }
       <section class="room lounge"><h2>Claude sessions <span>leads you're chatting with</span></h2><div class="sess" id="z-sessions"></div></section>
       <section class="room eng"><h2>Engineering <span>service owners</span></h2><div class="desks" id="z-eng"></div></section>
       <section class="room qa"><h2>Quality <span>testing &amp; cross-service checks</span></h2><div class="desks" id="z-qa"></div></section>
+      <section class="room advisor"><h2>Advisors <span>domain review</span></h2><div class="desks" id="z-advisor"></div></section>
       <section class="room infra"><h2>Infrastructure <span>cloud &amp; access</span></h2><div class="desks" id="z-infra"></div></section>
       <section class="room bench"><h2>Contractors <span>built-in helper agents (Explore, Plan, general-purpose…)</span></h2><div class="desks" id="z-bench"></div></section>
     </div>
@@ -580,7 +588,7 @@ function memberView(m) {
 }
 
 function renderMembers() {
-  const zones = { pm: $("#z-pm"), eng: $("#z-eng"), qa: $("#z-qa"), infra: $("#z-infra") };
+  const zones = { pm: $("#z-pm"), eng: $("#z-eng"), qa: $("#z-qa"), advisor: $("#z-advisor"), infra: $("#z-infra") };
   for (const m of S.members) {
     const z = zones[m.zone] || zones.eng;
     const el = upsert(z, m.id, () => deskEl(m.id, m.color));
@@ -884,6 +892,8 @@ function renderTop() {
    + `<span class="stat">window <b>${S.windowHours}h</b></span>`;
   const asks = [...S.members.flatMap(m => m.instances.slice(0, 1).map(i => ({ ...i, nm: m.name }))), ...S.sessions.map(s => ({ ...s, nm: "Claude" }))]
     .filter(x => x.state === "waiting");
+  $("#setup-banner").classList.toggle("show", S.setup === "pending");
+  applyRooms();
   const a = $("#alert");
   if (asks.length) {
     a.classList.add("show");
@@ -903,8 +913,9 @@ const ISO_ROOMS = [
   { id: "pm", zone: "pm", x: 0, y: 0, w: 7, d: 6, label: "PM Office", tint: "rgba(236,72,153,.10)" },
   { id: "lounge", x: 8, y: 0, w: 13, d: 6, label: "Claude sessions", tint: "rgba(56,189,248,.05)" },
   { id: "eng", zone: "eng", x: 0, y: 7, w: 21, d: 6, label: "Engineering", tint: "rgba(34,197,94,.05)" },
-  { id: "qa", zone: "qa", x: 0, y: 14, w: 10, d: 6, label: "Quality", tint: "rgba(234,179,8,.05)" },
-  { id: "infra", zone: "infra", x: 11, y: 14, w: 10, d: 6, label: "Infrastructure", tint: "rgba(249,115,22,.05)" },
+  { id: "qa", zone: "qa", x: 0, y: 14, w: 6, d: 6, label: "Quality", tint: "rgba(234,179,8,.05)" },
+  { id: "advisor", zone: "advisor", x: 7, y: 14, w: 6, d: 6, label: "Advisors", tint: "rgba(168,85,247,.05)" },
+  { id: "infra", zone: "infra", x: 14, y: 14, w: 7, d: 6, label: "Infrastructure", tint: "rgba(249,115,22,.05)" },
   { id: "bench", x: 0, y: 21, w: 21, d: 5, label: "Contractors", tint: "rgba(148,163,184,.04)" },
 ];
 const ISO_MAX = ISO_ROOMS.reduce((a, r) => [Math.max(a[0], r.x + r.w), Math.max(a[1], r.y + r.d)], [0, 0]);
@@ -976,7 +987,14 @@ function isoLayout() {
   }
   return slots;
 }
-const roomOn = id => !UI || UI.rooms[id] !== false;
+const hasAdvisors = () => !!S && S.members.some(m => m.zone === "advisor");
+const roomOn = id => (!UI || UI.rooms[id] !== false) && (id !== "advisor" || hasAdvisors());
+function applyRooms() {  // advisor room only with advisors; the qa/advisor/infra row shares 12 columns among visible rooms
+  const b = document.body.classList;
+  b.toggle("no-advisor", !roomOn("advisor"));
+  const n = ["qa", "advisor", "infra"].filter(roomOn).length;
+  b.toggle("rooms-row-2", n === 2); b.toggle("rooms-row-1", n === 1);
+}
 function renderIso() {
   const sig = Object.entries(UI?.rooms || {}).join() + "|" + S.members.map(m => m.id + m.zone + m.color).join() + "|" + S.sessions.slice(0, 5).map(s => s.key).join() + "|" + S.contractors.slice(0, 10).map(c => c.key).join();
   const svg = $("#iso-svg"), ov = $("#iso-ov");
@@ -1239,6 +1257,7 @@ function applyUI(ui) {
   b.toggle("no-aside", !ui.sidePanel);
   for (const k of ["stats", "hint", "beams", "alert"]) b.toggle("no-" + k, !ui[k]);
   for (const k of ["lounge", "qa", "infra", "bench"]) b.toggle("no-" + k, !ui.rooms[k]);
+  applyRooms();
   document.querySelectorAll("nav.pages [data-page]").forEach(a => a.style.display = ui.pages[a.dataset.page] ? "" : "none");
   document.querySelectorAll(".tab").forEach(t => t.parentElement.style.display = ui.tabs[t.dataset.p] ? "" : "none");
   $(".tabs").style.display = tabs.length ? "" : "none";

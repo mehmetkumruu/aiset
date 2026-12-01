@@ -17,7 +17,7 @@ import sys
 if __name__ == "__main__" and not __package__:  # run as a file: python src/aiset/sync_names.py
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
     __package__ = "aiset"
-from .workspace import AGENTS, load_roster  # noqa: E402
+from .workspace import AGENTS, TEAM, load_roster  # noqa: E402
 from .atomic import write_text_atomic  # noqa: E402
 
 PINNED_START, PINNED_END = "<!-- pinned models: written by aiset settings -->", "<!-- /pinned models -->"
@@ -93,6 +93,45 @@ def set_pinned(text, roster):
     return _insert_block(text, PINNED_START, PINNED_END, pinned_section(roster))
 
 
+SETUP_START, SETUP_END = "<!-- team setup: written by aiset team -->", "<!-- /team setup -->"
+
+
+def setup_section(roster, team_dir=None):
+    """The PM's "Team setup" block (templates/pm_setup.md) for this roster. team_dir is the workspace's
+    .claude/team folder (absolute); without it the paths are relative to the workspace."""
+    from .workspace import HERE, script_command
+    with open(os.path.join(HERE, "templates", "pm_setup.md"), encoding="utf-8") as f:
+        block = f.read()
+    team_dir = (team_dir or ".claude/team").replace("\\", "/").rstrip("/")
+    values = {"TEAM": script_command("team"), "TEAMMAP": script_command("teammap"), "PROJECT": team_dir + "/project.md",
+              "PROPOSAL": team_dir + "/setup/proposal.json", "TEAM_NAME": roster.get("team", ""),
+              "PM_CMD": roster.get("pmCommand") or "claude --agent pm"}
+    for k, v in values.items():
+        block = block.replace("{{" + k + "}}", v)
+    return f"{SETUP_START}\n{block.strip()}\n{SETUP_END}\n"
+
+
+def set_setup(text, roster, team_dir=None):
+    """text with the Team setup block right after the `## Team` section while roster "setup" is "pending"; without it
+    otherwise (done, or a legacy roster with no "setup"). team_dir: see setup_section."""
+    text = _insert_block(text, SETUP_START, SETUP_END, "")
+    if roster.get("setup") != "pending":
+        return text
+    section = setup_section(roster, team_dir)
+    team = re.search(r"^## Team\s*$", text, re.M)
+    nxt = re.search(r"^## ", text[team.end():], re.M) if team else None
+    if not nxt:
+        return _insert_block(text, SETUP_START, SETUP_END, section)
+    at = team.end() + nxt.start()
+    return text[:at].rstrip() + "\n\n" + section + "\n" + text[at:]
+
+
+def _team_dir():
+    """The .claude/team folder next to AGENTS (so a patched AGENTS stays consistent), else workspace.TEAM."""
+    parent = os.path.dirname(AGENTS.replace("\\", "/").rstrip("/"))
+    return parent + "/team" if os.path.basename(parent) == ".claude" else TEAM
+
+
 def sync(roster):
     changed = []
     for m in roster["members"]:
@@ -115,7 +154,7 @@ def sync(roster):
         for m in roster["members"]:
             new = re.sub(r"^(\| `%s` \| ).+?( · )" % re.escape(m["id"]),
                          lambda x: x.group(1) + m["name"] + x.group(2), new, count=1, flags=re.M)
-        new = set_pinned(new, roster)
+        new = set_setup(set_pinned(new, roster), roster, _team_dir())
         if new != text:
             write_text_atomic(pm, new, errors="surrogateescape", newline="\n")
             changed.append("pm table")

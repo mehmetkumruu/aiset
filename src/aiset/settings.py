@@ -21,7 +21,7 @@ DEFAULTS = {
         "view": "iso",                                                  # iso | classic
         "tabs": {"board": True, "boards": True, "feed": True},          # side-panel tabs
         "defaultTab": "board",
-        "rooms": {"lounge": True, "qa": True, "infra": True, "bench": True},
+        "rooms": {"lounge": True, "qa": True, "advisor": True, "infra": True, "bench": True},
         "pages": {"brain": True, "architecture": True},
         "sidePanel": True,
         "stats": True,      # token and cost pills in the top bar
